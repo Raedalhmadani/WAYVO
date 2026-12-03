@@ -20,6 +20,9 @@ jobs:
         with:
           channel: stable
 
+      - name: Create Android Platform
+        run: flutter create --platforms=android .
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -31,4 +34,5 @@ jobs:
         with:
           name: WAYVO-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
           
