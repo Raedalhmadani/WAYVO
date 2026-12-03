@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
 const String mapboxAccessToken =
-    'ضع_مفتاح_Mapbox_العام_هنا';
+'pk.eyJ1IjoicmFlZGFsaG1hZGFuaSIsImEiOiJjbXg3cng2MjAwMjRjMnlzY3d2ZGprenl0In0.wfUGYmU_RZJBka735LOzxA';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
