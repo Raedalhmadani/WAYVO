@@ -13,7 +13,7 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
-  mapbox_maps_flutter: ^2.12.0
+  mapbox_maps_flutter: ^2.31.3
 
 dev_dependencies:
   flutter_test:
