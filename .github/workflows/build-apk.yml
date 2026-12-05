@@ -27,6 +27,38 @@ jobs:
           channel: stable
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name wayvo --org com.example --no-pub .
+        
+      - name: Install Android SDK 36
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36"
+
+      - name: Set compileSdk to 36
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          files = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle")
+          ]
+
+          for file in files:
+              if file.exists():
+                  content = file.read_text()
+                  pattern = r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?).*$'
+                  content, count = re.subn(
+                      pattern, lambda m: m.group(1) + "36", content
+                  )
+                  if count == 0:
+                      raise SystemExit("compileSdk line not found")
+                  file.write_text(content)
+                  print("compileSdk updated to 36")
+                  break
+          else:
+              raise SystemExit("Gradle file not found")
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 
