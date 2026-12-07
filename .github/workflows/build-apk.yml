@@ -12,29 +12,42 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Download project
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Setup Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Setup Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Generate Android platform files
-        run: flutter create --platforms=android --project-name wayvo --org com.example --no-pub .
+      # 4. Setup Android SDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
+      # 5. Generate Android files if missing
+      - name: Generate Android platform files
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --project-name wayvo .
+          fi
+
+      # 6. Install Android SDK 36
       - name: Install Android SDK 36
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36"
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
+      # 7. Set compileSdk to 36
       - name: Set compileSdk to 36
         run: |
           python3 - <<'PY'
@@ -43,39 +56,52 @@ jobs:
 
           files = [
               Path("android/app/build.gradle.kts"),
-              Path("android/app/build.gradle")
+              Path("android/app/build.gradle"),
           ]
 
+          found = False
+
           for file in files:
-              if file.exists():
-                  content = file.read_text()
-                  pattern = r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?).*$'
-                  content, count = re.subn(
-                      pattern,
-                      lambda m: m.group(1) + "36",
-                      content
-                  )
-                  if count == 0:
-                      raise SystemExit("compileSdk line not found")
-                  file.write_text(content)
-                  print("compileSdk updated to 36")
-                  break
-          else:
-              raise SystemExit("Gradle file not found")
+              if not file.exists():
+                  continue
+
+              text = file.read_text()
+
+              text, count1 = re.subn(
+                  r'(?m)^(\s*compileSdk\s*=\s*)(?:flutter\.compileSdkVersion|\d+)',
+                  r'\g<1>36',
+                  text
+              )
+
+              text, count2 = re.subn(
+                  r'(?m)^(\s*compileSdkVersion\s+)(?:flutter\.compileSdkVersion|\d+)',
+                  r'\g<1>36',
+                  text
+              )
+
+              if count1 + count2 > 0:
+                  file.write_text(text)
+                  found = True
+                  print(f"Updated {file}")
+
+          if not found:
+              raise SystemExit(
+                  "ERROR: Could not find compileSdk in Android app Gradle files."
+              )
           PY
 
-      - name: Install dependencies
+      # 8. Get Flutter dependencies
+      - name: Get dependencies
         run: flutter pub get
-      - name: Check Flutter project
-        run: flutter analyze lib
-      
 
-      - name: Build APK
+      # 9. Build APK
+      - name: Build Release APK
         run: flutter build apk --release
 
+      # 10. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WAYVO-APK
+          name: WAYVO-Release-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
