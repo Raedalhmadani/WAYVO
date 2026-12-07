@@ -7,6 +7,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,13 +33,11 @@ jobs:
           channel: stable
           cache: true
 
-      # 4. Setup Android SDK (Fixed)
+      # 4. Setup Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
 
-      # 5. Generate Android files if missing
+      # 5. Generate Android files
       - name: Generate Android platform files
         run: |
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
@@ -47,17 +48,18 @@ jobs:
       - name: Install Android SDK 36
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          yes | sdkmanager --licenses || true
 
-      # 7. Set compileSdk to 36
-      - name: Set compileSdk to 36
+      # 7. Set application compileSdk
+      - name: Set application compileSdk
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
           files = [
-              Path("android/app/build.gradle.kts"),
               Path("android/app/build.gradle"),
+              Path("android/app/build.gradle.kts"),
           ]
 
           found = False
@@ -68,38 +70,75 @@ jobs:
 
               content = file.read_text()
 
-              content, count1 = re.subn(
-                  r'(?m)^(\s*compileSdk\s*=\s*)(?:flutter\.compileSdkVersion|\d+)',
+              content, count = re.subn(
+                  r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(?:flutter\.compileSdkVersion|\d+)',
                   r'\g<1>36',
                   content
               )
 
-              content, count2 = re.subn(
-                  r'(?m)^(\s*compileSdkVersion\s+)(?:flutter\.compileSdkVersion|\d+)',
-                  r'\g<1>36',
-                  content
-              )
-
-              if count1 + count2 > 0:
+              if count:
                   file.write_text(content)
-                  found = True
                   print(f"Updated {file}")
+                  found = True
 
           if not found:
-              raise SystemExit(
-                  "ERROR: Could not find compileSdk in Android app Gradle files."
-              )
+              raise SystemExit("Could not update application compileSdk")
           PY
 
       # 8. Get Flutter dependencies
       - name: Get dependencies
         run: flutter pub get
 
-      # 9. Build APK
+      # 9. Fix Mapbox Android SDK version
+      - name: Fix Mapbox compileSdk
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          cache = Path(
+              os.environ.get("PUB_CACHE", str(Path.home() / ".pub-cache"))
+          )
+
+          folders = list(
+              cache.glob("hosted/pub.dev/mapbox_maps_flutter-*/android")
+          )
+
+          if not folders:
+              raise SystemExit("Mapbox Android plugin was not found")
+
+          total = 0
+
+          for folder in folders:
+              for file in folder.rglob("*.gradle*"):
+                  content = file.read_text()
+
+                  updated, count = re.subn(
+                      r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(?:flutter\.compileSdkVersion|\d+)',
+                      r'\g<1>36',
+                      content
+                  )
+
+                  if count:
+                      file.write_text(updated)
+                      total += count
+                      print(f"Updated Mapbox SDK in {file}")
+
+          if total == 0:
+              raise SystemExit(
+                  "Could not find Mapbox compileSdk setting. "
+                  "Check the plugin Gradle configuration."
+              )
+
+          print(f"Successfully updated {total} Mapbox SDK setting(s) to 36")
+          PY
+
+      # 10. Build Release APK
       - name: Build Release APK
         run: flutter build apk --release
 
-      # 10. Upload APK
+      # 11. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
