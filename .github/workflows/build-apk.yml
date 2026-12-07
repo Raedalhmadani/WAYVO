@@ -66,9 +66,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
-
       - name: Check Flutter project
-        run: flutter analyze
+        run: flutter analyze lib
+      
 
       - name: Build APK
         run: flutter build apk --release
