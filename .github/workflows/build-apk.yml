@@ -25,12 +25,15 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
+
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name wayvo --org com.example --no-pub .
-        
+
       - name: Install Android SDK 36
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36"
 
       - name: Set compileSdk to 36
         run: |
@@ -48,7 +51,9 @@ jobs:
                   content = file.read_text()
                   pattern = r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?).*$'
                   content, count = re.subn(
-                      pattern, lambda m: m.group(1) + "36", content
+                      pattern,
+                      lambda m: m.group(1) + "36",
+                      content
                   )
                   if count == 0:
                       raise SystemExit("compileSdk line not found")
@@ -62,6 +67,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Check Flutter project
+        run: flutter analyze
+
       - name: Build APK
         run: flutter build apk --release
 
@@ -70,3 +78,4 @@ jobs:
         with:
           name: WAYVO-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
