@@ -13,7 +13,12 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
+
+  # Mapbox Maps
   mapbox_maps_flutter: 2.12.0
+
+  # GPS Location
+  geolocator: ^13.0.2
 
 dev_dependencies:
   flutter_test:
