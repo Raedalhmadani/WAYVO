@@ -3,7 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
 const String mapboxAccessToken =
-'pk.eyJ1IjoicmFlZGFsaG1hZGFuaSIsImEiOiJjbXg3cng2MjAwMjRjMnlzY3d2ZGprenl0In0.wfUGYmU_RZJBka735LOzxA';
+    'pk.eyJ1IjoicmFlZGFsaG1hZGFuaSIsImEiOiJjbXg3cng2MjAwMjRjMnlzY3d2ZGprenl0In0.wfUGYmU_RZJBka735LOzxA';
+
+const Color wayvoGreen = Color(0xFF00D99A);
+const Color wayvoBackground = Color(0xFF071B16);
+const Color wayvoCard = Color(0xFF102B23);
+
+const String buildingsLayerId = 'wayvo-3d-buildings';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +35,7 @@ class _WayvoAppState extends State<WayvoApp> {
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF071B16),
+        scaffoldBackgroundColor: wayvoBackground,
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF00B879),
           brightness: Brightness.dark,
@@ -109,7 +115,7 @@ class HomePage extends StatelessWidget {
                   Icon(
                     Icons.public,
                     size: 75,
-                    color: Color(0xFF00D99A),
+                    color: wayvoGreen,
                   ),
                   SizedBox(height: 12),
                   Text(
@@ -135,12 +141,12 @@ class HomePage extends StatelessWidget {
             const SizedBox(height: 18),
             ...List.generate(labels.length, (index) {
               return Card(
-                color: const Color(0xFF102B23),
+                color: wayvoCard,
                 margin: const EdgeInsets.only(bottom: 12),
                 child: ListTile(
                   leading: Icon(
                     icons[index],
-                    color: const Color(0xFF00D99A),
+                    color: wayvoGreen,
                     size: 29,
                   ),
                   title: Text(labels[index]),
@@ -205,15 +211,82 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   MapboxMap? mapboxMap;
+
   bool mapReady = false;
+  bool is3D = false;
+  bool buildingsLayerAdded = false;
+  String? mapError;
 
   static const double iraqLongitude = 43.9;
   static const double iraqLatitude = 33.2;
 
   void onMapCreated(MapboxMap map) {
     mapboxMap = map;
-    if (mounted) {
-      setState(() => mapReady = true);
+  }
+
+  Future<void> onStyleLoaded(StyleLoadedEventData data) async {
+    if (mapboxMap == null) return;
+
+    try {
+      final exists =
+          await mapboxMap!.style.styleLayerExists(buildingsLayerId);
+
+      if (!exists) {
+        final buildingsLayer = FillExtrusionLayer(
+          id: buildingsLayerId,
+          sourceId: 'composite',
+          sourceLayer: 'building',
+          minZoom: 14.5,
+          filter: [
+            '==',
+            ['get', 'extrude'],
+            'true',
+          ],
+          fillExtrusionColor: 0xFF087B5B,
+          fillExtrusionOpacity: 0.88,
+          fillExtrusionVerticalGradient: true,
+          fillExtrusionHeightExpression: [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            14,
+            0,
+            15,
+            ['coalesce', ['get', 'height'], 10],
+          ],
+          fillExtrusionBaseExpression: [
+            'coalesce',
+            ['get', 'min_height'],
+            0,
+          ],
+        );
+
+        await mapboxMap!.style.addLayer(buildingsLayer);
+      }
+
+      buildingsLayerAdded = true;
+
+      await mapboxMap!.style.setStyleLayerProperty(
+        buildingsLayerId,
+        'visibility',
+        is3D ? 'visible' : 'none',
+      );
+
+      if (mounted) {
+        setState(() {
+          mapReady = true;
+          mapError = null;
+        });
+      }
+    } catch (e) {
+      debugPrint('WAYVO 3D Error: $e');
+
+      if (mounted) {
+        setState(() {
+          mapReady = true;
+          mapError = e.toString();
+        });
+      }
     }
   }
 
@@ -230,7 +303,7 @@ class _MapScreenState extends State<MapScreen> {
           coordinates: Position(longitude, latitude),
         ),
         zoom: zoom,
-        pitch: 0,
+        pitch: is3D ? 60 : 0,
         bearing: 0,
       ),
       MapAnimationOptions(duration: 1200),
@@ -241,11 +314,68 @@ class _MapScreenState extends State<MapScreen> {
     if (mapboxMap == null) return;
 
     final camera = await mapboxMap!.getCameraState();
+
     final newZoom =
         (camera.zoom + amount).clamp(2.0, 19.0).toDouble();
 
     await mapboxMap!.setCamera(
       CameraOptions(zoom: newZoom),
+    );
+  }
+
+  Future<void> toggle3D() async {
+    if (mapboxMap == null || !mapReady) return;
+
+    final next3D = !is3D;
+
+    try {
+      if (!buildingsLayerAdded) {
+        _showMessage(
+          widget.isArabic
+              ? 'طبقة المباني ثلاثية الأبعاد غير جاهزة'
+              : '3D buildings are not ready',
+        );
+        return;
+      }
+
+      await mapboxMap!.style.setStyleLayerProperty(
+        buildingsLayerId,
+        'visibility',
+        next3D ? 'visible' : 'none',
+      );
+
+      final camera = await mapboxMap!.getCameraState();
+
+      await mapboxMap!.flyTo(
+        CameraOptions(
+          center: camera.center,
+          zoom: camera.zoom < 14.5 && next3D
+              ? 15.5
+              : camera.zoom,
+          pitch: next3D ? 60 : 0,
+          bearing: camera.bearing,
+        ),
+        MapAnimationOptions(duration: 1000),
+      );
+
+      if (mounted) {
+        setState(() => is3D = next3D);
+      }
+    } catch (e) {
+      debugPrint('WAYVO 3D Toggle Error: $e');
+      _showMessage(
+        widget.isArabic
+            ? 'تعذر تغيير وضع الخريطة'
+            : 'Could not change map mode',
+      );
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -262,7 +392,7 @@ class _MapScreenState extends State<MapScreen> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF102B23),
+      backgroundColor: wayvoCard,
       builder: (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -281,7 +411,7 @@ class _MapScreenState extends State<MapScreen> {
               return ListTile(
                 leading: const Icon(
                   Icons.location_on,
-                  color: Color(0xFF00D99A),
+                  color: wayvoGreen,
                 ),
                 title: Text(
                   widget.isArabic
@@ -290,10 +420,11 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 onTap: () {
                   Navigator.pop(sheetContext);
+
                   moveTo(
                     city[2] as double,
                     city[3] as double,
-                    11,
+                    is3D ? 15.5 : 11,
                   );
                 },
               );
@@ -322,10 +453,12 @@ class _MapScreenState extends State<MapScreen> {
           ),
           actions: [
             IconButton(
+              tooltip: widget.isArabic ? 'اختر المدينة' : 'Choose city',
               icon: const Icon(Icons.location_city),
               onPressed: showCities,
             ),
             IconButton(
+              tooltip: widget.isArabic ? 'العراق' : 'Iraq',
               icon: const Icon(Icons.public),
               onPressed: () => moveTo(
                 iraqLongitude,
@@ -364,7 +497,49 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                     styleUri: MapboxStyles.DARK,
                     onMapCreated: onMapCreated,
+                    onStyleLoadedListener: onStyleLoaded,
                   ),
+
+                  // 2D / 3D control
+                  Positioned(
+                    top: 16,
+                    left: 16,
+                    child: Material(
+                      color: wayvoCard,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: toggle3D,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                is3D
+                                    ? Icons.view_in_ar
+                                    : Icons.map_outlined,
+                                color: wayvoGreen,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                is3D ? '3D' : '2D',
+                                style: const TextStyle(
+                                  color: wayvoGreen,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Zoom and location controls
                   Positioned(
                     right: 16,
                     bottom: 30,
@@ -391,10 +566,30 @@ class _MapScreenState extends State<MapScreen> {
                       ],
                     ),
                   ),
+
                   if (!mapReady)
                     const Center(
                       child: CircularProgressIndicator(
-                        color: Color(0xFF00D99A),
+                        color: wayvoGreen,
+                      ),
+                    ),
+
+                  if (mapError != null)
+                    Positioned(
+                      bottom: 110,
+                      left: 16,
+                      right: 16,
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade900,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          widget.isArabic
+                              ? 'تعذر تحميل المباني ثلاثية الأبعاد: $mapError'
+                              : '3D buildings error: $mapError',
+                        ),
                       ),
                     ),
                 ],
@@ -408,13 +603,13 @@ class _MapScreenState extends State<MapScreen> {
     VoidCallback onPressed,
   ) {
     return Material(
-      color: const Color(0xFF102B23),
+      color: wayvoCard,
       borderRadius: BorderRadius.circular(14),
       child: IconButton(
         onPressed: onPressed,
         icon: Icon(
           icon,
-          color: const Color(0xFF00D99A),
+          color: wayvoGreen,
         ),
         iconSize: 27,
       ),
