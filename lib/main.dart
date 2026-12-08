@@ -1,6 +1,12 @@
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:geolocator/geolocator.dart' as geo;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const String mapboxAccessToken =
     'pk.eyJ1IjoicmFlZGFsaG1hZGFuaSIsImEiOiJjbXg3cng2MjAwMjRjMnlzY3d2ZGprenl0In0.wfUGYmU_RZJBka735LOzxA';
@@ -9,23 +15,14 @@ const Color wayvoGreen = Color(0xFF00D99A);
 const Color wayvoBackground = Color(0xFF071B16);
 const Color wayvoCard = Color(0xFF102B23);
 
-const String buildingsLayerId = 'wayvo-3d-buildings';
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   MapboxOptions.setAccessToken(mapboxAccessToken);
   runApp(const WayvoApp());
 }
 
-class WayvoApp extends StatefulWidget {
+class WayvoApp extends StatelessWidget {
   const WayvoApp({super.key});
-
-  @override
-  State<WayvoApp> createState() => _WayvoAppState();
-}
-
-class _WayvoAppState extends State<WayvoApp> {
-  bool isArabic = true;
 
   @override
   Widget build(BuildContext context) {
@@ -37,341 +34,54 @@ class _WayvoAppState extends State<WayvoApp> {
         brightness: Brightness.dark,
         scaffoldBackgroundColor: wayvoBackground,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF00B879),
+          seedColor: wayvoGreen,
           brightness: Brightness.dark,
         ),
       ),
-      home: HomePage(
-        isArabic: isArabic,
-        onLanguageChanged: (value) {
-          setState(() => isArabic = value);
-        },
-      ),
+      home: const NavigationPage(),
     );
   }
 }
 
-class HomePage extends StatelessWidget {
-  final bool isArabic;
-  final ValueChanged<bool> onLanguageChanged;
-
-  const HomePage({
-    super.key,
-    required this.isArabic,
-    required this.onLanguageChanged,
-  });
+class NavigationPage extends StatefulWidget {
+  const NavigationPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final labels = isArabic
-        ? ['الخريطة', 'الملاحة', 'المواقع المحفوظة', 'رحلاتي', 'الإعدادات']
-        : ['Map', 'Navigation', 'Saved Places', 'My Trips', 'Settings'];
-
-    final icons = [
-      Icons.map_outlined,
-      Icons.navigation_outlined,
-      Icons.bookmark_outline,
-      Icons.route_outlined,
-      Icons.settings_outlined,
-    ];
-
-    return Directionality(
-      textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text(
-            'WAYVO',
-            style: TextStyle(
-              fontSize: 27,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 3,
-            ),
-          ),
-          centerTitle: true,
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.language),
-              onPressed: () => onLanguageChanged(!isArabic),
-            ),
-          ],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Container(
-              height: 190,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(25),
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFF005C43),
-                    Color(0xFF071B16),
-                  ],
-                ),
-              ),
-              child: const Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.public,
-                    size: 75,
-                    color: wayvoGreen,
-                  ),
-                  SizedBox(height: 12),
-                  Text(
-                    'WAYVO',
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 5,
-                    ),
-                  ),
-                  Text('SMART GLOBAL NAVIGATION'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 25),
-            Text(
-              isArabic ? 'مرحباً بك في WAYVO' : 'Welcome to WAYVO',
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 18),
-            ...List.generate(labels.length, (index) {
-              return Card(
-                color: wayvoCard,
-                margin: const EdgeInsets.only(bottom: 12),
-                child: ListTile(
-                  leading: Icon(
-                    icons[index],
-                    color: wayvoGreen,
-                    size: 29,
-                  ),
-                  title: Text(labels[index]),
-                  trailing: const Icon(
-                    Icons.arrow_forward_ios,
-                    size: 17,
-                  ),
-                  onTap: () {
-                    if (index <= 1) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => MapScreen(
-                            isArabic: isArabic,
-                            navigationMode: index == 1,
-                          ),
-                        ),
-                      );
-                    } else {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => SimplePage(
-                            title: labels[index],
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              );
-            }),
-            const SizedBox(height: 15),
-            Center(
-              child: Text(
-                isArabic
-                    ? 'WAYVO - اكتشف العالم بسهولة'
-                    : 'WAYVO - Explore the world',
-                style: const TextStyle(color: Colors.white54),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  State<NavigationPage> createState() => _NavigationPageState();
 }
 
-class MapScreen extends StatefulWidget {
-  final bool isArabic;
-  final bool navigationMode;
+class _NavigationPageState extends State<NavigationPage> {
+  MapboxMap? _map;
+  geo.Position? _currentPosition;
+  StreamSubscription<geo.Position>? _positionSubscription;
 
-  const MapScreen({
-    super.key,
-    required this.isArabic,
-    this.navigationMode = false,
-  });
+  final TextEditingController _searchController =
+      TextEditingController();
+
+  bool _mapReady = false;
+  bool _loading = false;
+  bool _is3D = false;
+  bool _following = true;
+
+  String? _error;
+  String? _destinationName;
+
+  double? _distance;
+  double? _duration;
+  DateTime? _arrivalTime;
+
+  int _routeNumber = 0;
+
+  List<Map<String, dynamic>> _searchResults = [];
 
   @override
-  State<MapScreen> createState() => _MapScreenState();
-}
-
-class _MapScreenState extends State<MapScreen> {
-  MapboxMap? mapboxMap;
-
-  bool mapReady = false;
-  bool is3D = false;
-  bool buildingsLayerAdded = false;
-  String? mapError;
-
-  static const double iraqLongitude = 43.9;
-  static const double iraqLatitude = 33.2;
-
-  void onMapCreated(MapboxMap map) {
-    mapboxMap = map;
+  void dispose() {
+    _positionSubscription?.cancel();
+    _searchController.dispose();
+    super.dispose();
   }
 
-  Future<void> onStyleLoaded(StyleLoadedEventData data) async {
-    if (mapboxMap == null) return;
-
-    try {
-      final exists =
-          await mapboxMap!.style.styleLayerExists(buildingsLayerId);
-
-      if (!exists) {
-        final buildingsLayer = FillExtrusionLayer(
-          id: buildingsLayerId,
-          sourceId: 'composite',
-          sourceLayer: 'building',
-          minZoom: 14.5,
-          filter: [
-            '==',
-            ['get', 'extrude'],
-            'true',
-          ],
-          fillExtrusionColor: 0xFF087B5B,
-          fillExtrusionOpacity: 0.88,
-          fillExtrusionVerticalGradient: true,
-          fillExtrusionHeightExpression: [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            14,
-            0,
-            15,
-            ['coalesce', ['get', 'height'], 10],
-          ],
-          fillExtrusionBaseExpression: [
-            'coalesce',
-            ['get', 'min_height'],
-            0,
-          ],
-        );
-
-        await mapboxMap!.style.addLayer(buildingsLayer);
-      }
-
-      buildingsLayerAdded = true;
-
-      await mapboxMap!.style.setStyleLayerProperty(
-        buildingsLayerId,
-        'visibility',
-        is3D ? 'visible' : 'none',
-      );
-
-      if (mounted) {
-        setState(() {
-          mapReady = true;
-          mapError = null;
-        });
-      }
-    } catch (e) {
-      debugPrint('WAYVO 3D Error: $e');
-
-      if (mounted) {
-        setState(() {
-          mapReady = true;
-          mapError = e.toString();
-        });
-      }
-    }
-  }
-
-  Future<void> moveTo(
-    double longitude,
-    double latitude,
-    double zoom,
-  ) async {
-    if (mapboxMap == null) return;
-
-    await mapboxMap!.flyTo(
-      CameraOptions(
-        center: Point(
-          coordinates: Position(longitude, latitude),
-        ),
-        zoom: zoom,
-        pitch: is3D ? 60 : 0,
-        bearing: 0,
-      ),
-      MapAnimationOptions(duration: 1200),
-    );
-  }
-
-  Future<void> changeZoom(double amount) async {
-    if (mapboxMap == null) return;
-
-    final camera = await mapboxMap!.getCameraState();
-
-    final newZoom =
-        (camera.zoom + amount).clamp(2.0, 19.0).toDouble();
-
-    await mapboxMap!.setCamera(
-      CameraOptions(zoom: newZoom),
-    );
-  }
-
-  Future<void> toggle3D() async {
-    if (mapboxMap == null || !mapReady) return;
-
-    final next3D = !is3D;
-
-    try {
-      if (!buildingsLayerAdded) {
-        _showMessage(
-          widget.isArabic
-              ? 'طبقة المباني ثلاثية الأبعاد غير جاهزة'
-              : '3D buildings are not ready',
-        );
-        return;
-      }
-
-      await mapboxMap!.style.setStyleLayerProperty(
-        buildingsLayerId,
-        'visibility',
-        next3D ? 'visible' : 'none',
-      );
-
-      final camera = await mapboxMap!.getCameraState();
-
-      await mapboxMap!.flyTo(
-        CameraOptions(
-          center: camera.center,
-          zoom: camera.zoom < 14.5 && next3D
-              ? 15.5
-              : camera.zoom,
-          pitch: next3D ? 60 : 0,
-          bearing: camera.bearing,
-        ),
-        MapAnimationOptions(duration: 1000),
-      );
-
-      if (mounted) {
-        setState(() => is3D = next3D);
-      }
-    } catch (e) {
-      debugPrint('WAYVO 3D Toggle Error: $e');
-      _showMessage(
-        widget.isArabic
-            ? 'تعذر تغيير وضع الخريطة'
-            : 'Could not change map mode',
-      );
-    }
-  }
-
-  void _showMessage(String message) {
+  void _message(String message) {
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -379,259 +89,843 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  void showCities() {
-    final cities = [
-      ['بغداد', 'Baghdad', 44.3661, 33.3152],
-      ['البصرة', 'Basra', 47.7804, 30.5085],
-      ['الموصل', 'Mosul', 43.1189, 36.3350],
-      ['أربيل', 'Erbil', 44.0092, 36.1901],
-      ['تكريت', 'Tikrit', 43.6786, 34.6071],
-      ['النجف', 'Najaf', 44.0150, 32.0000],
-      ['كربلاء', 'Karbala', 43.9022, 32.6160],
-    ];
+  // MAP INITIALIZATION
+
+  void _onMapCreated(MapboxMap map) {
+    _map = map;
+  }
+
+  Future<void> _onStyleLoaded(StyleLoadedEventData event) async {
+    if (_map == null) return;
+
+    try {
+      await _map!.location.updateSettings(
+        LocationComponentSettings(
+          enabled: true,
+          pulsingEnabled: true,
+        ),
+      );
+
+      if (mounted) {
+        setState(() => _mapReady = true);
+      }
+
+      await _startGPS();
+    } catch (e) {
+      debugPrint('Map initialization error: $e');
+
+      if (mounted) {
+        setState(() {
+          _mapReady = true;
+          _error = 'تعذر تفعيل الموقع على الخريطة';
+        });
+      }
+    }
+  }
+
+  // GPS AND PERMISSIONS
+
+  Future<bool> _checkLocationPermission() async {
+    bool serviceEnabled =
+        await geo.Geolocator.isLocationServiceEnabled();
+
+    if (!serviceEnabled) {
+      _message('يرجى تشغيل خدمة الموقع GPS');
+      await geo.Geolocator.openLocationSettings();
+      return false;
+    }
+
+    geo.LocationPermission permission =
+        await geo.Geolocator.checkPermission();
+
+    if (permission == geo.LocationPermission.denied) {
+      permission = await geo.Geolocator.requestPermission();
+    }
+
+    if (permission == geo.LocationPermission.denied ||
+        permission == geo.LocationPermission.deniedForever) {
+      _message('يجب السماح للتطبيق باستخدام الموقع');
+      return false;
+    }
+
+    return true;
+  }
+
+  Future<void> _startGPS() async {
+    try {
+      final allowed = await _checkLocationPermission();
+
+      if (!allowed) return;
+
+      final position =
+          await geo.Geolocator.getCurrentPosition(
+        desiredAccuracy: geo.LocationAccuracy.high,
+      );
+
+      if (!mounted) return;
+
+      setState(() => _currentPosition = position);
+
+      await _moveCamera(
+        position.longitude,
+        position.latitude,
+        15,
+      );
+
+      await _positionSubscription?.cancel();
+
+      _positionSubscription =
+          geo.Geolocator.getPositionStream(
+        locationSettings: const geo.LocationSettings(
+          accuracy: geo.LocationAccuracy.high,
+          distanceFilter: 10,
+        ),
+      ).listen((position) {
+        if (!mounted) return;
+
+        setState(() => _currentPosition = position);
+
+        if (_following) {
+          _moveCamera(
+            position.longitude,
+            position.latitude,
+            16,
+            animate: false,
+          );
+        }
+      });
+    } catch (e) {
+      _message('تعذر تحديد موقعك الحالي: $e');
+    }
+  }
+
+  Future<void> _goToMyLocation() async {
+    if (_currentPosition == null) {
+      await _startGPS();
+      return;
+    }
+
+    _following = true;
+
+    await _moveCamera(
+      _currentPosition!.longitude,
+      _currentPosition!.latitude,
+      16,
+    );
+  }
+
+  // MAP CAMERA
+
+  Future<void> _moveCamera(
+    double longitude,
+    double latitude,
+    double zoom, {
+    bool animate = true,
+  }) async {
+    if (_map == null) return;
+
+    final options = CameraOptions(
+      center: Point(
+        coordinates: Position(longitude, latitude),
+      ),
+      zoom: zoom,
+      pitch: _is3D ? 55 : 0,
+    );
+
+    if (animate) {
+      await _map!.flyTo(
+        options,
+        MapAnimationOptions(duration: 1000),
+      );
+    } else {
+      await _map!.setCamera(options);
+    }
+  }
+
+  Future<void> _change3D() async {
+    setState(() => _is3D = !_is3D);
+
+    if (_map == null) return;
+
+    final camera = await _map!.getCameraState();
+
+    await _map!.flyTo(
+      CameraOptions(
+        center: camera.center,
+        zoom: camera.zoom,
+        pitch: _is3D ? 55 : 0,
+        bearing: camera.bearing,
+      ),
+      MapAnimationOptions(duration: 900),
+    );
+  }
+
+  // SEARCH DESTINATIONS
+
+  Future<void> _searchDestination() async {
+    final query = _searchController.text.trim();
+
+    if (query.isEmpty) {
+      _message('اكتب اسم الوجهة أولاً');
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+
+    setState(() {
+      _loading = true;
+      _error = null;
+      _searchResults = [];
+    });
+
+    try {
+      final uri = Uri.https(
+        'api.mapbox.com',
+        '/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json',
+        {
+          'access_token': mapboxAccessToken,
+          'limit': '6',
+          'language': 'ar,en',
+          'country': 'IQ',
+        },
+      );
+
+      final response = await http.get(uri);
+
+      if (response.statusCode != 200) {
+        throw Exception('Search service error: ${response.statusCode}');
+      }
+
+      final data = jsonDecode(response.body);
+      final features = data['features'] as List;
+
+      if (features.isEmpty) {
+        _message('لم يتم العثور على الوجهة');
+        return;
+      }
+
+      final results = features
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+
+      if (!mounted) return;
+
+      setState(() => _searchResults = results);
+
+      _showSearchResults();
+    } catch (e) {
+      _message('حدث خطأ أثناء البحث. تحقق من الإنترنت');
+      debugPrint('Search error: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  void _showSearchResults() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: wayvoCard,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: SizedBox(
+            height: 380,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Text(
+                    'اختر وجهتك',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: _searchResults.length,
+                    itemBuilder: (context, index) {
+                      final item = _searchResults[index];
+
+                      return ListTile(
+                        leading: const Icon(
+                          Icons.location_on,
+                          color: wayvoGreen,
+                        ),
+                        title: Text(
+                          item['text'] ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          item['place_name'] ?? '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _selectDestination(item);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ROUTE CALCULATION
+
+  Future<void> _selectDestination(
+    Map<String, dynamic> place,
+  ) async {
+    if (_currentPosition == null) {
+      await _startGPS();
+    }
+
+    if (_currentPosition == null) {
+      _message('تعذر تحديد موقع الانطلاق');
+      return;
+    }
+
+    final coordinates = place['geometry']['coordinates'];
+
+    final destinationLongitude =
+        (coordinates[0] as num).toDouble();
+
+    final destinationLatitude =
+        (coordinates[1] as num).toDouble();
+
+    _following = false;
+
+    setState(() {
+      _loading = true;
+      _destinationName =
+          place['place_name'] ?? place['text'];
+    });
+
+    try {
+      await _calculateRoute(
+        _currentPosition!.longitude,
+        _currentPosition!.latitude,
+        destinationLongitude,
+        destinationLatitude,
+      );
+    } catch (e) {
+      _message('تعذر حساب الطريق. حاول مرة أخرى');
+      debugPrint('Route error: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _calculateRoute(
+    double startLongitude,
+    double startLatitude,
+    double endLongitude,
+    double endLatitude,
+  ) async {
+    final coordinates =
+        '$startLongitude,$startLatitude;'
+        '$endLongitude,$endLatitude';
+
+    final uri = Uri.https(
+      'api.mapbox.com',
+      '/directions/v5/mapbox/driving/$coordinates',
+      {
+        'access_token': mapboxAccessToken,
+        'geometries': 'geojson',
+        'overview': 'full',
+        'steps': 'true',
+        'alternatives': 'false',
+      },
+    );
+
+    final response = await http.get(uri);
+
+    if (response.statusCode != 200) {
+      throw Exception('Directions error: ${response.statusCode}');
+    }
+
+    final data = jsonDecode(response.body);
+
+    if (data['routes'] == null ||
+        (data['routes'] as List).isEmpty) {
+      throw Exception('No route found');
+    }
+
+    final route = data['routes'][0];
+
+    final distance =
+        (route['distance'] as num).toDouble();
+
+    final duration =
+        (route['duration'] as num).toDouble();
+
+    final geometry = route['geometry'];
+
+    await _drawRoute(geometry);
+
+    if (!mounted) return;
+
+    setState(() {
+      _distance = distance / 1000;
+      _duration = duration / 60;
+      _arrivalTime =
+          DateTime.now().add(Duration(seconds: duration.round()));
+    });
+
+    await _moveCamera(
+      endLongitude,
+      endLatitude,
+      13,
+    );
+
+    await _saveTrip(_destinationName ?? 'وجهة');
+  }
+
+  // DRAW ROUTE ON MAP
+
+  Future<void> _drawRoute(
+    Map<String, dynamic> geometry,
+  ) async {
+    if (_map == null) return;
+
+    _routeNumber++;
+
+    final sourceId = 'wayvo-route-source-$_routeNumber';
+    final layerId = 'wayvo-route-layer-$_routeNumber';
+
+    final geoJson = jsonEncode({
+      'type': 'FeatureCollection',
+      'features': [
+        {
+          'type': 'Feature',
+          'properties': {},
+          'geometry': geometry,
+        }
+      ],
+    });
+
+    await _map!.style.addSource(
+      GeoJsonSource(
+        id: sourceId,
+        data: geoJson,
+      ),
+    );
+
+    await _map!.style.addLayer(
+      LineLayer(
+        id: layerId,
+        sourceId: sourceId,
+        lineColor: wayvoGreen.toARGB32(),
+        lineWidth: 7,
+        lineOpacity: 0.95,
+        lineCap: LineCap.ROUND,
+        lineJoin: LineJoin.ROUND,
+      ),
+    );
+  }
+
+  // SAVED TRIPS
+
+  Future<void> _saveTrip(String destination) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final trips = prefs.getStringList('wayvo_trips') ?? [];
+
+    trips.insert(0, destination);
+
+    if (trips.length > 30) {
+      trips.removeLast();
+    }
+
+    await prefs.setStringList('wayvo_trips', trips);
+  }
+
+  Future<void> _showSavedTrips() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final trips = prefs.getStringList('wayvo_trips') ?? [];
+
+    if (!mounted) return;
 
     showModalBottomSheet(
       context: context,
       backgroundColor: wayvoCard,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(18),
-              child: Text(
-                widget.isArabic ? 'اختر المدينة' : 'Choose a city',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: 350,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(18),
+                child: Text(
+                  'الوجهات السابقة',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            ...cities.map((city) {
-              return ListTile(
-                leading: const Icon(
-                  Icons.location_on,
-                  color: wayvoGreen,
-                ),
-                title: Text(
-                  widget.isArabic
-                      ? city[0] as String
-                      : city[1] as String,
-                ),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-
-                  moveTo(
-                    city[2] as double,
-                    city[3] as double,
-                    is3D ? 15.5 : 11,
-                  );
-                },
-              );
-            }),
-          ],
+              Expanded(
+                child: trips.isEmpty
+                    ? const Center(
+                        child: Text('لا توجد رحلات محفوظة'),
+                      )
+                    : ListView.builder(
+                        itemCount: trips.length,
+                        itemBuilder: (context, index) {
+                          return ListTile(
+                            leading: const Icon(
+                              Icons.history,
+                              color: wayvoGreen,
+                            ),
+                            title: Text(trips[index]),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
+  // TIME FORMAT
+
+  String _formatArrival() {
+    if (_arrivalTime == null) return '--:--';
+
+    final hour = _arrivalTime!.hour
+        .toString()
+        .padLeft(2, '0');
+
+    final minute = _arrivalTime!.minute
+        .toString()
+        .padLeft(2, '0');
+
+    return '$hour:$minute';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tokenMissing =
-        mapboxAccessToken == 'ضع_مفتاح_Mapbox_العام_هنا' ||
-        mapboxAccessToken.isEmpty;
+    return Scaffold(
+      body: Stack(
+        children: [
+          // MAP
 
-    return Directionality(
-      textDirection:
-          widget.isArabic ? TextDirection.rtl : TextDirection.ltr,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(
-            widget.navigationMode
-                ? (widget.isArabic ? 'الملاحة' : 'Navigation')
-                : (widget.isArabic ? 'الخريطة' : 'Map'),
-          ),
-          actions: [
-            IconButton(
-              tooltip: widget.isArabic ? 'اختر المدينة' : 'Choose city',
-              icon: const Icon(Icons.location_city),
-              onPressed: showCities,
-            ),
-            IconButton(
-              tooltip: widget.isArabic ? 'العراق' : 'Iraq',
-              icon: const Icon(Icons.public),
-              onPressed: () => moveTo(
-                iraqLongitude,
-                iraqLatitude,
-                5.5,
+          MapWidget(
+            key: const ValueKey('wayvo_navigation_map'),
+            styleUri: MapboxStyles.DARK,
+            cameraOptions: CameraOptions(
+              center: Point(
+                coordinates: Position(43.9, 33.2),
               ),
+              zoom: 5.5,
             ),
-          ],
-        ),
-        body: tokenMissing
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    widget.isArabic
-                        ? 'أضف مفتاح Mapbox في أعلى الملف.'
-                        : 'Add your Mapbox token at the top of the file.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              )
-            : Stack(
+            onMapCreated: _onMapCreated,
+            onStyleLoadedListener: _onStyleLoaded,
+          ),
+
+          // TOP SEARCH PANEL
+
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  MapWidget(
-                    key: const ValueKey('wayvo_map'),
-                    cameraOptions: CameraOptions(
-                      center: Point(
-                        coordinates: Position(
-                          iraqLongitude,
-                          iraqLatitude,
-                        ),
-                      ),
-                      zoom: 5.5,
-                      bearing: 0,
-                      pitch: 0,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
                     ),
-                    styleUri: MapboxStyles.DARK,
-                    onMapCreated: onMapCreated,
-                    onStyleLoadedListener: onStyleLoaded,
-                  ),
-
-                  // 2D / 3D control
-                  Positioned(
-                    top: 16,
-                    left: 16,
-                    child: Material(
+                    decoration: BoxDecoration(
                       color: wayvoCard,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: toggle3D,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                is3D
-                                    ? Icons.view_in_ar
-                                    : Icons.map_outlined,
-                                color: wayvoGreen,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                is3D ? '3D' : '2D',
-                                style: const TextStyle(
-                                  color: wayvoGreen,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black38,
+                          blurRadius: 12,
                         ),
-                      ),
+                      ],
                     ),
-                  ),
-
-                  // Zoom and location controls
-                  Positioned(
-                    right: 16,
-                    bottom: 30,
-                    child: Column(
+                    child: Row(
                       children: [
-                        mapButton(
-                          Icons.add,
-                          () => changeZoom(1),
+                        const Icon(
+                          Icons.search,
+                          color: wayvoGreen,
                         ),
-                        const SizedBox(height: 10),
-                        mapButton(
-                          Icons.remove,
-                          () => changeZoom(-1),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) =>
+                                _searchDestination(),
+                            decoration: const InputDecoration(
+                              hintText: 'إلى أين تريد الذهاب؟',
+                              border: InputBorder.none,
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 10),
-                        mapButton(
-                          Icons.my_location,
-                          () => moveTo(
-                            iraqLongitude,
-                            iraqLatitude,
-                            8,
+                        IconButton(
+                          onPressed: _loading
+                              ? null
+                              : _searchDestination,
+                          icon: const Icon(
+                            Icons.arrow_forward,
+                            color: wayvoGreen,
                           ),
                         ),
                       ],
                     ),
                   ),
 
-                  if (!mapReady)
-                    const Center(
-                      child: CircularProgressIndicator(
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 15),
+                      child: LinearProgressIndicator(
                         color: wayvoGreen,
-                      ),
-                    ),
-
-                  if (mapError != null)
-                    Positioned(
-                      bottom: 110,
-                      left: 16,
-                      right: 16,
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade900,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          widget.isArabic
-                              ? 'تعذر تحميل المباني ثلاثية الأبعاد: $mapError'
-                              : '3D buildings error: $mapError',
-                        ),
                       ),
                     ),
                 ],
               ),
+            ),
+          ),
+
+          // WAYVO LOGO
+
+          Positioned(
+            top: 105,
+            left: 16,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 13,
+                vertical: 9,
+              ),
+              decoration: BoxDecoration(
+                color: wayvoCard,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'WAYVO',
+                style: TextStyle(
+                  color: wayvoGreen,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 2,
+                ),
+              ),
+            ),
+          ),
+
+          // MAP CONTROLS
+
+          Positioned(
+            right: 15,
+            bottom: _distance != null ? 230 : 35,
+            child: Column(
+              children: [
+                _mapButton(
+                  Icons.view_in_ar,
+                  _change3D,
+                  '3D',
+                ),
+                const SizedBox(height: 10),
+                _mapButton(
+                  Icons.my_location,
+                  _goToMyLocation,
+                  'GPS',
+                ),
+              ],
+            ),
+          ),
+
+          // ROUTE INFORMATION
+
+          if (_distance != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 15,
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: wayvoCard,
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black45,
+                      blurRadius: 15,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.flag,
+                          color: wayvoGreen,
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            _destinationName ?? 'الوجهة',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 25),
+                    Row(
+                      mainAxisAlignment:
+                          MainAxisAlignment.spaceAround,
+                      children: [
+                        _routeInfo(
+                          Icons.route,
+                          '${_distance!.toStringAsFixed(1)} كم',
+                          'المسافة',
+                        ),
+                        _routeInfo(
+                          Icons.schedule,
+                          '${_duration!.ceil()} دقيقة',
+                          'مدة الرحلة',
+                        ),
+                        _routeInfo(
+                          Icons.access_time,
+                          _formatArrival(),
+                          'الوصول المتوقع',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 15),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: wayvoGreen,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.all(14),
+                        ),
+                        onPressed: () {
+                          _following = true;
+                          _goToMyLocation();
+                        },
+                        icon: const Icon(Icons.navigation),
+                        label: const Text(
+                          'متابعة موقعي',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // SAVED TRIPS BUTTON
+
+          Positioned(
+            left: 16,
+            bottom: _distance != null ? 245 : 35,
+            child: FloatingActionButton.small(
+              heroTag: 'saved_trips',
+              backgroundColor: wayvoCard,
+              onPressed: _showSavedTrips,
+              child: const Icon(
+                Icons.history,
+                color: wayvoGreen,
+              ),
+            ),
+          ),
+
+          if (!_mapReady)
+            const Center(
+              child: CircularProgressIndicator(
+                color: wayvoGreen,
+              ),
+            ),
+
+          if (_error != null)
+            Positioned(
+              bottom: 100,
+              left: 15,
+              right: 15,
+              child: Text(
+                _error!,
+                style: const TextStyle(color: Colors.redAccent),
+              ),
+            ),
+        ],
       ),
     );
   }
 
-  Widget mapButton(
+  Widget _mapButton(
     IconData icon,
-    VoidCallback onPressed,
+    VoidCallback onTap,
+    String tooltip,
   ) {
     return Material(
       color: wayvoCard,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(15),
       child: IconButton(
-        onPressed: onPressed,
+        tooltip: tooltip,
+        onPressed: onTap,
         icon: Icon(
           icon,
           color: wayvoGreen,
+          size: 27,
         ),
-        iconSize: 27,
       ),
     );
   }
-}
 
-class SimplePage extends StatelessWidget {
-  final String title;
-
-  const SimplePage({super.key, required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Text(
-          title,
-          style: const TextStyle(fontSize: 25),
+  Widget _routeInfo(
+    IconData icon,
+    String value,
+    String label,
+  ) {
+    return Column(
+      children: [
+        Icon(icon, color: wayvoGreen, size: 24),
+        const SizedBox(height: 7),
+        Text(
+          value,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+          ),
         ),
-      ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white60,
+            fontSize: 11,
+          ),
+        ),
+      ],
     );
   }
 }
