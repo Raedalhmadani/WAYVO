@@ -7,11 +7,8 @@ import 'package:geolocator/geolocator.dart' as geo;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-
 const String mapboxAccessToken =
     'pk.eyJ1IjoicmFlZGFsaG1hZGFuaSIsImEiOiJjbXg3cng2MjAwMjRjMnlzY3d2ZGprenl0In0.wfUGYmU_RZJBka735LOzxA';
-
-
 
 const Color wayvoGreen = Color(0xFF00D99A);
 const Color wayvoBackground = Color(0xFF071B16);
@@ -58,13 +55,13 @@ class _NavigationPageState extends State<NavigationPage> {
   geo.Position? _currentPosition;
   StreamSubscription<geo.Position>? _positionSubscription;
 
-  final TextEditingController _searchController =
-      TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
 
   bool _mapReady = false;
   bool _loading = false;
   bool _is3D = false;
   bool _following = true;
+  bool _navigationActive = false;
 
   String? _destinationName;
   String? _error;
@@ -72,20 +69,13 @@ class _NavigationPageState extends State<NavigationPage> {
   double? _distance;
   double? _duration;
   DateTime? _arrivalTime;
+  double _lastBearing = 0;
 
-  // مصدر وطبقة واحدة فقط للمسار
-  static const String _routeSourceId =
-      'wayvo-route-source';
+  static const String _routeSourceId = 'wayvo-route-source';
+  static const String _routeLayerId = 'wayvo-route-layer';
 
-  static const String _routeLayerId =
-      'wayvo-route-layer';
-
-  // منع الطلبات القديمة من استبدال الوجهة الجديدة
   int _routeRequestId = 0;
-
-  // تنظيم عمليات تعديل طبقات الخريطة
-  Future<void> _routeStyleQueue =
-      Future<void>.value();
+  Future<void> _routeStyleQueue = Future<void>.value();
 
   List<Map<String, dynamic>> _searchResults = [];
 
@@ -96,13 +86,8 @@ class _NavigationPageState extends State<NavigationPage> {
     super.dispose();
   }
 
-  // --------------------------------------------------
-  // MESSAGES
-  // --------------------------------------------------
-
   void _message(String message) {
     if (!mounted) return;
-
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -112,17 +97,13 @@ class _NavigationPageState extends State<NavigationPage> {
     );
   }
 
-  // --------------------------------------------------
   // MAP INITIALIZATION
-  // --------------------------------------------------
 
   void _onMapCreated(MapboxMap map) {
     _map = map;
   }
 
-  Future<void> _onStyleLoaded(
-    StyleLoadedEventData event,
-  ) async {
+  Future<void> _onStyleLoaded(StyleLoadedEventData event) async {
     if (_map == null) return;
 
     try {
@@ -130,11 +111,12 @@ class _NavigationPageState extends State<NavigationPage> {
         LocationComponentSettings(
           enabled: true,
           pulsingEnabled: true,
+          puckBearingEnabled: true,
+          puckBearing: PuckBearing.COURSE,
         ),
       );
 
       if (!mounted) return;
-
       setState(() {
         _mapReady = true;
         _error = null;
@@ -143,21 +125,16 @@ class _NavigationPageState extends State<NavigationPage> {
       await _startGPS();
     } catch (e) {
       debugPrint('Map initialization error: $e');
-
       if (!mounted) return;
-
       setState(() {
         _mapReady = true;
         _error = 'تعذر تفعيل الموقع على الخريطة';
       });
-
       _message('تعذر تهيئة الخريطة أو الموقع');
     }
   }
 
-  // --------------------------------------------------
   // GPS AND PERMISSIONS
-  // --------------------------------------------------
 
   Future<bool> _checkLocationPermission() async {
     final serviceEnabled =
@@ -173,19 +150,15 @@ class _NavigationPageState extends State<NavigationPage> {
         await geo.Geolocator.checkPermission();
 
     if (permission == geo.LocationPermission.denied) {
-      permission =
-          await geo.Geolocator.requestPermission();
+      permission = await geo.Geolocator.requestPermission();
     }
 
     if (permission == geo.LocationPermission.denied ||
         permission == geo.LocationPermission.deniedForever) {
       _message('يجب السماح للتطبيق باستخدام الموقع');
-
-      if (permission ==
-          geo.LocationPermission.deniedForever) {
+      if (permission == geo.LocationPermission.deniedForever) {
         await geo.Geolocator.openAppSettings();
       }
-
       return false;
     }
 
@@ -197,32 +170,32 @@ class _NavigationPageState extends State<NavigationPage> {
       final allowed = await _checkLocationPermission();
       if (!allowed) return;
 
-      final position =
-          await geo.Geolocator.getCurrentPosition(
+      final position = await geo.Geolocator.getCurrentPosition(
         locationSettings: const geo.LocationSettings(
           accuracy: geo.LocationAccuracy.high,
         ),
       );
 
       if (!mounted) return;
-
       setState(() {
         _currentPosition = position;
+        if (position.heading.isFinite && position.heading >= 0) {
+          _lastBearing = position.heading;
+        }
       });
 
       await _moveCamera(
         position.longitude,
         position.latitude,
-        16,
+        _navigationActive ? 17 : 16,
+        bearing: _navigationActive ? _lastBearing : null,
       );
 
       await _positionSubscription?.cancel();
-
-      _positionSubscription =
-          geo.Geolocator.getPositionStream(
+      _positionSubscription = geo.Geolocator.getPositionStream(
         locationSettings: const geo.LocationSettings(
-          accuracy: geo.LocationAccuracy.high,
-          distanceFilter: 10,
+          accuracy: geo.LocationAccuracy.bestForNavigation,
+          distanceFilter: 3,
         ),
       ).listen(
         (position) {
@@ -232,12 +205,19 @@ class _NavigationPageState extends State<NavigationPage> {
             _currentPosition = position;
           });
 
+          if (position.speed >= 1.0 &&
+              position.heading.isFinite &&
+              position.heading >= 0) {
+            _lastBearing = position.heading;
+          }
+
           if (_following) {
             _moveCamera(
               position.longitude,
               position.latitude,
-              16,
+              _navigationActive ? 17 : 16,
               animate: false,
+              bearing: _navigationActive ? _lastBearing : null,
             );
           }
         },
@@ -257,24 +237,26 @@ class _NavigationPageState extends State<NavigationPage> {
       return;
     }
 
-    _following = true;
+    setState(() {
+      _following = true;
+    });
 
     await _moveCamera(
       _currentPosition!.longitude,
       _currentPosition!.latitude,
-      17,
+      _navigationActive ? 17 : 17,
+      bearing: _navigationActive ? _lastBearing : null,
     );
   }
 
-  // --------------------------------------------------
   // MAP CAMERA
-  // --------------------------------------------------
 
   Future<void> _moveCamera(
     double longitude,
     double latitude,
     double zoom, {
     bool animate = true,
+    double? bearing,
   }) async {
     if (_map == null) return;
 
@@ -283,7 +265,8 @@ class _NavigationPageState extends State<NavigationPage> {
         coordinates: Position(longitude, latitude),
       ),
       zoom: zoom,
-      pitch: _is3D ? 55 : 0,
+      pitch: _navigationActive || _is3D ? 55 : 0,
+      bearing: bearing,
     );
 
     try {
@@ -309,13 +292,12 @@ class _NavigationPageState extends State<NavigationPage> {
 
     try {
       final camera = await _map!.getCameraState();
-
       await _map!.flyTo(
         CameraOptions(
           center: camera.center,
           zoom: camera.zoom,
-          pitch: _is3D ? 55 : 0,
-          bearing: camera.bearing,
+          pitch: _navigationActive ? 55 : (_is3D ? 55 : 0),
+          bearing: _navigationActive ? _lastBearing : camera.bearing,
         ),
         MapAnimationOptions(duration: 900),
       );
@@ -324,9 +306,7 @@ class _NavigationPageState extends State<NavigationPage> {
     }
   }
 
-  // --------------------------------------------------
   // SEARCH HELPERS
-  // --------------------------------------------------
 
   bool _containsArabic(String value) {
     return RegExp(r'[\u0600-\u06FF]').hasMatch(value);
@@ -334,11 +314,9 @@ class _NavigationPageState extends State<NavigationPage> {
 
   String _featureKey(Map<String, dynamic> item) {
     final id = item['id']?.toString();
-
     if (id != null && id.isNotEmpty) return id;
 
     final center = item['center'];
-
     if (center is List && center.length >= 2) {
       return '${center[0]}_${center[1]}';
     }
@@ -365,7 +343,6 @@ class _NavigationPageState extends State<NavigationPage> {
     };
 
     final position = _currentPosition;
-
     if (position != null) {
       parameters['proximity'] =
           '${position.longitude},${position.latitude}';
@@ -377,38 +354,28 @@ class _NavigationPageState extends State<NavigationPage> {
       parameters,
     );
 
-    final response = await http
-        .get(uri)
-        .timeout(const Duration(seconds: 20));
+    final response =
+        await http.get(uri).timeout(const Duration(seconds: 20));
 
     if (response.statusCode != 200) {
       debugPrint(
         'Mapbox geocoding status: ${response.statusCode}; '
         'body: ${response.body}',
       );
-
-      throw Exception(
-        'Mapbox search failed: ${response.statusCode}',
-      );
+      throw Exception('Mapbox search failed: ${response.statusCode}');
     }
 
     final decoded = jsonDecode(response.body);
-
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException(
-        'Invalid Mapbox response',
-      );
+      throw const FormatException('Invalid Mapbox response');
     }
 
     final rawFeatures = decoded['features'];
-
     if (rawFeatures is! List) return [];
 
     final results = <Map<String, dynamic>>[];
-
     for (final feature in rawFeatures) {
       if (feature is! Map) continue;
-
       final item = Map<String, dynamic>.from(feature);
       final geometry = item['geometry'];
 
@@ -417,13 +384,12 @@ class _NavigationPageState extends State<NavigationPage> {
           (geometry['coordinates'] as List).length < 2) {
         continue;
       }
-
       results.add(item);
     }
-
     return results;
-  } 
-      Future<List<Map<String, dynamic>>> _searchMapboxWithFallback(
+  }
+
+  Future<List<Map<String, dynamic>>> _searchMapboxWithFallback(
     String query,
   ) async {
     final collected = <String, Map<String, dynamic>>{};
@@ -432,7 +398,6 @@ class _NavigationPageState extends State<NavigationPage> {
       query,
       language: 'ar,en',
     );
-
     for (final item in primary) {
       collected[_featureKey(item)] = item;
     }
@@ -442,7 +407,6 @@ class _NavigationPageState extends State<NavigationPage> {
         query,
         language: 'en',
       );
-
       for (final item in english) {
         collected[_featureKey(item)] = item;
       }
@@ -453,29 +417,23 @@ class _NavigationPageState extends State<NavigationPage> {
         '$query Iraq',
         language: 'en',
       );
-
       for (final item in qualified) {
         collected[_featureKey(item)] = item;
       }
     }
 
     return collected.values.toList();
-  }
-
-  // --------------------------------------------------
-  // SEARCH DESTINATIONS
-  // --------------------------------------------------
+  } 
+      // SEARCH DESTINATIONS
 
   Future<void> _searchDestination() async {
     final query = _searchController.text.trim();
-
     if (query.isEmpty) {
       _message('اكتب اسم الوجهة أولاً');
       return;
     }
 
     FocusScope.of(context).unfocus();
-
     if (!mounted) return;
 
     setState(() {
@@ -485,9 +443,7 @@ class _NavigationPageState extends State<NavigationPage> {
     });
 
     try {
-      final results =
-          await _searchMapboxWithFallback(query);
-
+      final results = await _searchMapboxWithFallback(query);
       if (!mounted) return;
 
       if (results.isEmpty) {
@@ -501,25 +457,18 @@ class _NavigationPageState extends State<NavigationPage> {
       setState(() {
         _searchResults = results;
       });
-
       _showSearchResults();
     } on TimeoutException {
       if (mounted) {
-        _message(
-          'انتهت مهلة البحث. تحقق من اتصال الإنترنت وحاول مجدداً',
-        );
+        _message('انتهت مهلة البحث. تحقق من اتصال الإنترنت وحاول مجدداً');
       }
     } catch (e) {
       debugPrint('Search error: $e');
-
       if (mounted) {
         setState(() {
           _error = 'حدث خطأ أثناء البحث';
         });
-
-        _message(
-          'حدث خطأ أثناء البحث. تحقق من الإنترنت أو إعدادات Mapbox',
-        );
+        _message('حدث خطأ أثناء البحث. تحقق من الإنترنت أو إعدادات Mapbox');
       }
     } finally {
       if (mounted) {
@@ -530,39 +479,28 @@ class _NavigationPageState extends State<NavigationPage> {
     }
   }
 
-  // --------------------------------------------------
   // SEARCH RESULTS
-  // --------------------------------------------------
 
   String _resultTitle(Map<String, dynamic> item) {
     final text = item['text']?.toString().trim() ?? '';
-
     if (text.isNotEmpty) return text;
 
-    final placeName =
-        item['place_name']?.toString().trim() ?? '';
-
+    final placeName = item['place_name']?.toString().trim() ?? '';
     if (placeName.isNotEmpty) return placeName;
 
     return 'مكان غير معروف';
   }
 
   String _resultSubtitle(Map<String, dynamic> item) {
-    final placeName =
-        item['place_name']?.toString().trim() ?? '';
-
+    final placeName = item['place_name']?.toString().trim() ?? '';
     final title = _resultTitle(item);
 
-    if (placeName.isNotEmpty && placeName != title) {
-      return placeName;
-    }
+    if (placeName.isNotEmpty && placeName != title) return placeName;
 
     final placeTypes = item['place_type'];
-
     if (placeTypes is List && placeTypes.isNotEmpty) {
       return placeTypes.first.toString();
     }
-
     return 'اضغط لاختيار هذا الموقع';
   }
 
@@ -574,9 +512,7 @@ class _NavigationPageState extends State<NavigationPage> {
       backgroundColor: wayvoCard,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(25),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
       ),
       builder: (sheetContext) {
         return SafeArea(
@@ -585,7 +521,6 @@ class _NavigationPageState extends State<NavigationPage> {
             child: Column(
               children: [
                 const SizedBox(height: 15),
-
                 Container(
                   width: 45,
                   height: 5,
@@ -594,7 +529,6 @@ class _NavigationPageState extends State<NavigationPage> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-
                 const Padding(
                   padding: EdgeInsets.all(18),
                   child: Text(
@@ -605,7 +539,6 @@ class _NavigationPageState extends State<NavigationPage> {
                     ),
                   ),
                 ),
-
                 Expanded(
                   child: ListView.separated(
                     itemCount: _searchResults.length,
@@ -616,14 +549,10 @@ class _NavigationPageState extends State<NavigationPage> {
                     ),
                     itemBuilder: (context, index) {
                       final item = _searchResults[index];
-
                       return ListTile(
                         leading: const CircleAvatar(
                           backgroundColor: wayvoBackground,
-                          child: Icon(
-                            Icons.location_on,
-                            color: wayvoGreen,
-                          ),
+                          child: Icon(Icons.location_on, color: wayvoGreen),
                         ),
                         title: Text(
                           _resultTitle(item),
@@ -656,21 +585,15 @@ class _NavigationPageState extends State<NavigationPage> {
     );
   }
 
-  // --------------------------------------------------
   // ROUTE STYLE HELPERS
-  // --------------------------------------------------
 
   Future<void> _removeRouteFromStyle() async {
     if (_map == null || !_mapReady) return;
-
     final style = _map!.style;
 
-    // حذف الطبقة أولاً
     if (await style.styleLayerExists(_routeLayerId)) {
       await style.removeStyleLayer(_routeLayerId);
     }
-
-    // ثم حذف مصدر البيانات
     if (await style.styleSourceExists(_routeSourceId)) {
       await style.removeStyleSource(_routeSourceId);
     }
@@ -680,27 +603,19 @@ class _NavigationPageState extends State<NavigationPage> {
     final operation = _routeStyleQueue.then((_) async {
       await _removeRouteFromStyle();
     });
-
     _routeStyleQueue = operation.catchError((Object error) {
       debugPrint('Route removal queue error: $error');
     });
-
     return operation;
   }
 
-  // --------------------------------------------------
   // SELECT DESTINATION
-  // --------------------------------------------------
 
-  Future<void> _selectDestination(
-    Map<String, dynamic> place,
-  ) async {
+  Future<void> _selectDestination(Map<String, dynamic> place) async {
     final requestId = ++_routeRequestId;
 
     try {
-      // حذف المسار السابق فور اختيار وجهة جديدة
       await _removeRoute();
-
       if (!mounted || requestId != _routeRequestId) return;
 
       setState(() {
@@ -708,13 +623,13 @@ class _NavigationPageState extends State<NavigationPage> {
         _duration = null;
         _arrivalTime = null;
         _destinationName = null;
+        _navigationActive = false;
         _loading = true;
       });
 
       if (_currentPosition == null) {
         await _startGPS();
       }
-
       if (!mounted || requestId != _routeRequestId) return;
 
       if (_currentPosition == null) {
@@ -723,36 +638,25 @@ class _NavigationPageState extends State<NavigationPage> {
       }
 
       final geometry = place['geometry'];
-
       if (geometry is! Map) {
-        throw const FormatException(
-          'Destination geometry is missing',
-        );
+        throw const FormatException('Destination geometry is missing');
       }
 
       final coordinates = geometry['coordinates'];
-
       if (coordinates is! List || coordinates.length < 2) {
-        throw const FormatException(
-          'Destination coordinates are invalid',
-        );
+        throw const FormatException('Destination coordinates are invalid');
       }
 
-      final destinationLongitude =
-          (coordinates[0] as num).toDouble();
-
-      final destinationLatitude =
-          (coordinates[1] as num).toDouble();
+      final destinationLongitude = (coordinates[0] as num).toDouble();
+      final destinationLatitude = (coordinates[1] as num).toDouble();
 
       _following = false;
 
-      final destinationName =
-          place['place_name']?.toString() ??
+      final destinationName = place['place_name']?.toString() ??
           place['text']?.toString() ??
           'الوجهة';
 
       if (!mounted) return;
-
       setState(() {
         _destinationName = destinationName;
       });
@@ -766,7 +670,6 @@ class _NavigationPageState extends State<NavigationPage> {
       );
     } catch (e) {
       debugPrint('Destination error: $e');
-
       if (mounted && requestId == _routeRequestId) {
         _message('تعذر حساب الطريق. حاول مرة أخرى');
       }
@@ -778,9 +681,7 @@ class _NavigationPageState extends State<NavigationPage> {
       }
     }
   } 
-      // --------------------------------------------------
   // ROUTE CALCULATION
-  // --------------------------------------------------
 
   Future<void> _calculateRoute(
     double startLongitude,
@@ -804,74 +705,51 @@ class _NavigationPageState extends State<NavigationPage> {
       },
     );
 
-    final response = await http
-        .get(uri)
-        .timeout(const Duration(seconds: 30));
+    final response =
+        await http.get(uri).timeout(const Duration(seconds: 30));
 
-    // تجاهل نتائج الطلبات القديمة
     if (requestId != _routeRequestId) return;
-
     if (response.statusCode != 200) {
-      throw Exception(
-        'Directions error: ${response.statusCode}',
-      );
+      throw Exception('Directions error: ${response.statusCode}');
     }
 
     final data = jsonDecode(response.body);
-    final routes = data['routes'] as List?;
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid directions response');
+    }
 
+    final routes = data['routes'] as List?;
     if (routes == null || routes.isEmpty) {
       throw Exception('No route found');
     }
 
-    final route = routes[0];
+    final route = routes[0] as Map;
+    final distance = (route['distance'] as num).toDouble();
+    final duration = (route['duration'] as num).toDouble();
+    final geometry = Map<String, dynamic>.from(route['geometry'] as Map);
 
-    final distance =
-        (route['distance'] as num).toDouble();
-
-    final duration =
-        (route['duration'] as num).toDouble();
-
-    final geometry = Map<String, dynamic>.from(
-      route['geometry'],
-    );
-
-    await _drawRoute(
-      geometry,
-      requestId: requestId,
-    );
-
+    await _drawRoute(geometry, requestId: requestId);
     if (!mounted || requestId != _routeRequestId) return;
 
     setState(() {
       _distance = distance / 1000;
       _duration = duration / 60;
-
       _arrivalTime = DateTime.now().add(
         Duration(seconds: duration.round()),
       );
     });
 
-    await _moveCamera(
-      endLongitude,
-      endLatitude,
-      14,
-    );
-
+    await _moveCamera(endLongitude, endLatitude, 14);
     if (!mounted || requestId != _routeRequestId) return;
 
-    await _saveTrip(
-      _destinationName ?? 'وجهة',
-    );
+    await _saveTrip(_destinationName ?? 'وجهة');
 
     if (mounted && requestId == _routeRequestId) {
       _message('تم حساب المسار بنجاح');
     }
   }
 
-  // --------------------------------------------------
-  // DRAW ROUTE - ONE SOURCE AND ONE LAYER ONLY
-  // --------------------------------------------------
+  // DRAW ROUTE - ONE SOURCE AND ONE LAYER
 
   Future<void> _drawRoute(
     Map<String, dynamic> geometry, {
@@ -879,12 +757,9 @@ class _NavigationPageState extends State<NavigationPage> {
   }) {
     final operation = _routeStyleQueue.then((_) async {
       if (_map == null || !_mapReady) return;
-
       if (requestId != _routeRequestId) return;
 
-      // حذف المسار السابق قبل رسم الجديد
       await _removeRouteFromStyle();
-
       if (requestId != _routeRequestId) return;
 
       final geoJson = jsonEncode({
@@ -898,12 +773,8 @@ class _NavigationPageState extends State<NavigationPage> {
         ],
       });
 
-      // إنشاء مصدر واحد فقط
       await _map!.style.addSource(
-        GeoJsonSource(
-          id: _routeSourceId,
-          data: geoJson,
-        ),
+        GeoJsonSource(id: _routeSourceId, data: geoJson),
       );
 
       if (requestId != _routeRequestId) {
@@ -911,7 +782,6 @@ class _NavigationPageState extends State<NavigationPage> {
         return;
       }
 
-      // رسم طبقة واحدة فقط
       await _map!.style.addLayer(
         LineLayer(
           id: _routeLayerId,
@@ -932,41 +802,89 @@ class _NavigationPageState extends State<NavigationPage> {
     _routeStyleQueue = operation.catchError((Object error) {
       debugPrint('Route drawing queue error: $error');
     });
-
     return operation;
   }
 
-  // --------------------------------------------------
+  // LIVE NAVIGATION
+
+  Future<void> _startNavigation() async {
+    if (_distance == null) {
+      _message('احسب المسار أولاً قبل بدء الملاحة');
+      return;
+    }
+
+    if (_currentPosition == null) {
+      await _startGPS();
+    }
+
+    if (!mounted || _currentPosition == null) {
+      _message('تعذر تحديد موقعك لتشغيل الملاحة');
+      return;
+    }
+
+    try {
+      await _map?.location.updateSettings(
+        LocationComponentSettings(
+          enabled: true,
+          pulsingEnabled: true,
+          puckBearingEnabled: true,
+          puckBearing: PuckBearing.COURSE,
+        ),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _navigationActive = true;
+        _following = true;
+        _is3D = true;
+      });
+
+      await _moveCamera(
+        _currentPosition!.longitude,
+        _currentPosition!.latitude,
+        17,
+        bearing: _lastBearing,
+      );
+      _message('بدأت الملاحة المباشرة');
+    } catch (e) {
+      debugPrint('Navigation start error: $e');
+      _message('تعذر تشغيل الملاحة');
+    }
+  }
+
+  Future<void> _stopNavigation() async {
+    if (!mounted) return;
+    setState(() {
+      _navigationActive = false;
+      _following = false;
+    });
+
+    if (_currentPosition != null) {
+      await _moveCamera(
+        _currentPosition!.longitude,
+        _currentPosition!.latitude,
+        16,
+      );
+    }
+    _message('تم إيقاف الملاحة المباشرة');
+  }
+
   // SAVE TRIPS
-  // --------------------------------------------------
 
   Future<void> _saveTrip(String destination) async {
-    final prefs =
-        await SharedPreferences.getInstance();
-
-    final trips =
-        prefs.getStringList('wayvo_trips') ?? [];
+    final prefs = await SharedPreferences.getInstance();
+    final trips = prefs.getStringList('wayvo_trips') ?? [];
 
     trips.remove(destination);
     trips.insert(0, destination);
+    if (trips.length > 30) trips.removeLast();
 
-    if (trips.length > 30) {
-      trips.removeLast();
-    }
-
-    await prefs.setStringList(
-      'wayvo_trips',
-      trips,
-    );
+    await prefs.setStringList('wayvo_trips', trips);
   }
 
   Future<void> _showSavedTrips() async {
-    final prefs =
-        await SharedPreferences.getInstance();
-
-    final trips =
-        prefs.getStringList('wayvo_trips') ?? [];
-
+    final prefs = await SharedPreferences.getInstance();
+    final trips = prefs.getStringList('wayvo_trips') ?? [];
     if (!mounted) return;
 
     showModalBottomSheet(
@@ -974,9 +892,7 @@ class _NavigationPageState extends State<NavigationPage> {
       backgroundColor: wayvoCard,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(25),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
       ),
       builder: (sheetContext) {
         return SafeArea(
@@ -996,11 +912,7 @@ class _NavigationPageState extends State<NavigationPage> {
                 ),
                 Expanded(
                   child: trips.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'لا توجد رحلات محفوظة',
-                          ),
-                        )
+                      ? const Center(child: Text('لا توجد رحلات محفوظة'))
                       : ListView.builder(
                           itemCount: trips.length,
                           itemBuilder: (context, index) {
@@ -1016,10 +928,7 @@ class _NavigationPageState extends State<NavigationPage> {
                               ),
                               onTap: () {
                                 Navigator.pop(sheetContext);
-
-                                _searchController.text =
-                                    trips[index];
-
+                                _searchController.text = trips[index];
                                 _searchDestination();
                               },
                             );
@@ -1034,16 +943,11 @@ class _NavigationPageState extends State<NavigationPage> {
     );
   }
 
-  // --------------------------------------------------
   // CLEAR ROUTE INFORMATION
-  // --------------------------------------------------
 
   Future<void> _clearRouteInfo() async {
-    // إلغاء صلاحية أي طلب مسار ما زال قيد التنفيذ
     ++_routeRequestId;
-
     await _removeRoute();
-
     if (!mounted) return;
 
     setState(() {
@@ -1051,51 +955,35 @@ class _NavigationPageState extends State<NavigationPage> {
       _duration = null;
       _arrivalTime = null;
       _destinationName = null;
+      _navigationActive = false;
     });
 
     _following = true;
-
     if (_currentPosition != null) {
       await _goToMyLocation();
     }
   }
 
-  // --------------------------------------------------
   // FORMAT TIME
-  // --------------------------------------------------
 
   String _formatArrival() {
     if (_arrivalTime == null) return '--:--';
-
-    final hour = _arrivalTime!.hour
-        .toString()
-        .padLeft(2, '0');
-
-    final minute = _arrivalTime!.minute
-        .toString()
-        .padLeft(2, '0');
-
+    final hour = _arrivalTime!.hour.toString().padLeft(2, '0');
+    final minute = _arrivalTime!.minute.toString().padLeft(2, '0');
     return '$hour:$minute';
   }
 
   String _formatDuration() {
     if (_duration == null) return '--';
-
     final minutes = _duration!.round();
-
-    if (minutes < 60) {
-      return '$minutes دقيقة';
-    }
+    if (minutes < 60) return '$minutes دقيقة';
 
     final hours = minutes ~/ 60;
     final remaining = minutes % 60;
-
     return '$hours ساعة و $remaining دقيقة';
   }
 
-  // --------------------------------------------------
   // MAP BUTTON
-  // --------------------------------------------------
 
   Widget _mapButton(
     IconData icon,
@@ -1115,11 +1003,7 @@ class _NavigationPageState extends State<NavigationPage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                color: wayvoGreen,
-                size: 23,
-              ),
+              Icon(icon, color: wayvoGreen, size: 23),
               Text(
                 label,
                 style: const TextStyle(
@@ -1132,21 +1016,16 @@ class _NavigationPageState extends State<NavigationPage> {
         ),
       ),
     );
-  } 
-      // --------------------------------------------------
+  }    
   // BUILD UI
-  // --------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
-          // MAP
           MapWidget(
-            key: const ValueKey(
-              'wayvo_navigation_map',
-            ),
+            key: const ValueKey('wayvo_navigation_map'),
             styleUri: MapboxStyles.DARK,
             cameraOptions: CameraOptions(
               center: Point(
@@ -1158,7 +1037,6 @@ class _NavigationPageState extends State<NavigationPage> {
             onStyleLoadedListener: _onStyleLoaded,
           ),
 
-          // TOP SEARCH PANEL
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -1166,33 +1044,23 @@ class _NavigationPageState extends State<NavigationPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
                       color: wayvoCard,
                       borderRadius: BorderRadius.circular(18),
                       boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black38,
-                          blurRadius: 12,
-                        ),
+                        BoxShadow(color: Colors.black38, blurRadius: 12),
                       ],
                     ),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.search,
-                          color: wayvoGreen,
-                        ),
+                        const Icon(Icons.search, color: wayvoGreen),
                         const SizedBox(width: 10),
                         Expanded(
                           child: TextField(
                             controller: _searchController,
-                            textInputAction:
-                                TextInputAction.search,
-                            onSubmitted: (_) =>
-                                _searchDestination(),
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) => _searchDestination(),
                             decoration: const InputDecoration(
                               hintText: 'إلى أين تريد الذهاب؟',
                               border: InputBorder.none,
@@ -1200,9 +1068,7 @@ class _NavigationPageState extends State<NavigationPage> {
                           ),
                         ),
                         IconButton(
-                          onPressed: _loading
-                              ? null
-                              : _searchDestination,
+                          onPressed: _loading ? null : _searchDestination,
                           icon: const Icon(
                             Icons.arrow_forward,
                             color: wayvoGreen,
@@ -1211,7 +1077,6 @@ class _NavigationPageState extends State<NavigationPage> {
                       ],
                     ),
                   ),
-
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.only(top: 15),
@@ -1225,15 +1090,11 @@ class _NavigationPageState extends State<NavigationPage> {
             ),
           ),
 
-          // WAYVO LOGO
           Positioned(
             top: 105,
             left: 16,
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 13,
-                vertical: 9,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
               decoration: BoxDecoration(
                 color: wayvoCard,
                 borderRadius: BorderRadius.circular(12),
@@ -1249,7 +1110,6 @@ class _NavigationPageState extends State<NavigationPage> {
             ),
           ),
 
-          // GPS STATUS
           Positioned(
             top: 155,
             left: 16,
@@ -1273,22 +1133,17 @@ class _NavigationPageState extends State<NavigationPage> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    _currentPosition != null
-                        ? 'GPS متصل'
-                        : 'بانتظار GPS',
-                    style: const TextStyle(
-                      fontSize: 11,
-                    ),
+                    _currentPosition != null ? 'GPS متصل' : 'بانتظار GPS',
+                    style: const TextStyle(fontSize: 11),
                   ),
                 ],
               ),
             ),
           ),
 
-          // MAP CONTROLS
           Positioned(
             right: 15,
-            bottom: _distance != null ? 260 : 35,
+            bottom: _distance != null ? 310 : 35,
             child: Column(
               children: [
                 _mapButton(
@@ -1312,7 +1167,6 @@ class _NavigationPageState extends State<NavigationPage> {
             ),
           ),
 
-          // ROUTE INFORMATION
           if (_distance != null)
             Positioned(
               left: 12,
@@ -1324,23 +1178,16 @@ class _NavigationPageState extends State<NavigationPage> {
                   color: wayvoCard,
                   borderRadius: BorderRadius.circular(22),
                   boxShadow: const [
-                    BoxShadow(
-                      color: Colors.black45,
-                      blurRadius: 15,
-                    ),
+                    BoxShadow(color: Colors.black45, blurRadius: 15),
                   ],
                 ),
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          Icons.flag,
-                          color: wayvoGreen,
-                        ),
+                        const Icon(Icons.flag, color: wayvoGreen),
                         const SizedBox(width: 9),
                         Expanded(
                           child: Text(
@@ -1362,11 +1209,7 @@ class _NavigationPageState extends State<NavigationPage> {
                         ),
                       ],
                     ),
-
-                    const Divider(
-                      color: Colors.white12,
-                    ),
-
+                    const Divider(color: Colors.white12),
                     Row(
                       children: [
                         Expanded(
@@ -1392,9 +1235,39 @@ class _NavigationPageState extends State<NavigationPage> {
                         ),
                       ],
                     ),
-
                     const SizedBox(height: 12),
-
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: _navigationActive
+                            ? _stopNavigation
+                            : _startNavigation,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _navigationActive
+                              ? Colors.orange
+                              : wayvoGreen,
+                          foregroundColor: wayvoBackground,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: Icon(
+                          _navigationActive
+                              ? Icons.stop_circle
+                              : Icons.navigation,
+                        ),
+                        label: Text(
+                          _navigationActive
+                              ? 'إيقاف الملاحة'
+                              : 'ابدأ الملاحة',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
@@ -1402,21 +1275,15 @@ class _NavigationPageState extends State<NavigationPage> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: wayvoGreen,
                           foregroundColor: wayvoBackground,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 13,
-                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        icon: const Icon(
-                          Icons.navigation,
-                        ),
+                        icon: const Icon(Icons.navigation),
                         label: const Text(
                           'العودة إلى موقعي',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
                     ),
@@ -1425,7 +1292,6 @@ class _NavigationPageState extends State<NavigationPage> {
               ),
             ),
 
-          // MAP LOADING
           if (!_mapReady)
             Container(
               color: wayvoBackground.withOpacity(0.75),
@@ -1433,16 +1299,11 @@ class _NavigationPageState extends State<NavigationPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircularProgressIndicator(
-                      color: wayvoGreen,
-                    ),
+                    CircularProgressIndicator(color: wayvoGreen),
                     SizedBox(height: 15),
                     Text(
                       'جاري تشغيل WAYVO...',
-                      style: TextStyle(
-                        color: wayvoGreen,
-                        fontSize: 16,
-                      ),
+                      style: TextStyle(color: wayvoGreen, fontSize: 16),
                     ),
                   ],
                 ),
@@ -1453,29 +1314,16 @@ class _NavigationPageState extends State<NavigationPage> {
     );
   }
 
-  // --------------------------------------------------
   // ROUTE INFO WIDGET
-  // --------------------------------------------------
 
-  Widget _routeInfo(
-    IconData icon,
-    String title,
-    String value,
-  ) {
+  Widget _routeInfo(IconData icon, String title, String value) {
     return Column(
       children: [
-        Icon(
-          icon,
-          color: wayvoGreen,
-          size: 23,
-        ),
+        Icon(icon, color: wayvoGreen, size: 23),
         const SizedBox(height: 7),
         Text(
           title,
-          style: const TextStyle(
-            color: Colors.white60,
-            fontSize: 11,
-          ),
+          style: const TextStyle(color: Colors.white60, fontSize: 11),
         ),
         const SizedBox(height: 5),
         Text(
@@ -1489,4 +1337,4 @@ class _NavigationPageState extends State<NavigationPage> {
       ],
     );
   }
-}
+}    
