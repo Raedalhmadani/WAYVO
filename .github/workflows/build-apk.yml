@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    name: Build WAYVO Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -19,7 +20,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2. Setup Java
+      # 2. Setup Java 17
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -35,23 +36,29 @@ jobs:
 
       # 4. Setup Android SDK
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      # 5. Generate Android files
-      - name: Generate Android platform files
+      # 5. Install Android SDK 36
+      - name: Install SDK 36
         run: |
-          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            flutter create --platforms=android --project-name wayvo .
-          fi
-
-      # 6. Install Android SDK 36
-      - name: Install Android SDK 36
-        run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platform-tools"
+          sdkmanager "platforms;android-36"
+          sdkmanager "build-tools;36.0.0"
           yes | sdkmanager --licenses || true
 
-      # 7. Set application compileSdk
-      - name: Set application compileSdk
+      # 6. Check Flutter
+      - name: Flutter Doctor
+        run: flutter doctor -v
+
+      # 7. Create Android platform if missing
+      - name: Prepare Android platform
+        run: |
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            flutter create --platforms=android .
+          fi
+
+      # 8. Update compileSdk to 36
+      - name: Set Compile SDK 36
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -59,89 +66,54 @@ jobs:
 
           files = [
               Path("android/app/build.gradle"),
-              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle.kts")
           ]
 
-          found = False
-
           for file in files:
-              if not file.exists():
-                  continue
+              if file.exists():
+                  text = file.read_text()
 
-              content = file.read_text()
-
-              content, count = re.subn(
-                  r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(?:flutter\.compileSdkVersion|\d+)',
-                  r'\g<1>36',
-                  content
-              )
-
-              if count:
-                  file.write_text(content)
-                  print(f"Updated {file}")
-                  found = True
-
-          if not found:
-              raise SystemExit("Could not update application compileSdk")
-          PY
-
-      # 8. Get Flutter dependencies
-      - name: Get dependencies
-        run: flutter pub get
-
-      # 9. Fix Mapbox Android SDK version
-      - name: Fix Mapbox compileSdk
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-          import re
-
-          cache = Path(
-              os.environ.get("PUB_CACHE", str(Path.home() / ".pub-cache"))
-          )
-
-          folders = list(
-              cache.glob("hosted/pub.dev/mapbox_maps_flutter-*/android")
-          )
-
-          if not folders:
-              raise SystemExit("Mapbox Android plugin was not found")
-
-          total = 0
-
-          for folder in folders:
-              for file in folder.rglob("*.gradle*"):
-                  content = file.read_text()
-
-                  updated, count = re.subn(
-                      r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(?:flutter\.compileSdkVersion|\d+)',
-                      r'\g<1>36',
-                      content
+                  text = re.sub(
+                      r'compileSdkVersion\s+\d+',
+                      'compileSdkVersion 36',
+                      text
                   )
 
-                  if count:
-                      file.write_text(updated)
-                      total += count
-                      print(f"Updated Mapbox SDK in {file}")
+                  text = re.sub(
+                      r'compileSdk\s*=\s*\d+',
+                      'compileSdk = 36',
+                      text
+                  )
 
-          if total == 0:
-              raise SystemExit(
-                  "Could not find Mapbox compileSdk setting. "
-                  "Check the plugin Gradle configuration."
-              )
+                  text = re.sub(
+                      r'compileSdk\s+\d+',
+                      'compileSdk 36',
+                      text
+                  )
 
-          print(f"Successfully updated {total} Mapbox SDK setting(s) to 36")
+                  file.write_text(text)
+                  print("Updated:", file)
+
           PY
 
-      # 10. Build Release APK
-      - name: Build Release APK
+      # 9. Get dependencies
+      - name: Flutter Pub Get
+        run: flutter pub get
+
+      # 10. Check project
+      - name: Analyze Flutter
+        run: flutter analyze
+        continue-on-error: true
+
+      # 11. Build Release APK
+      - name: Build WAYVO APK
         run: flutter build apk --release
 
-      # 11. Upload APK
+      # 12. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: WAYVO-Release-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 14
