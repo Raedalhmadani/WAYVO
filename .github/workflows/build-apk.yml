@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Setup Java 17
@@ -37,48 +37,16 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-36"
-          sdkmanager "build-tools;36.0.0"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Configure Android compileSdk
+      - name: Verify SDK
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          flutter doctor -v
 
-          files = [
-              Path("android/app/build.gradle"),
-              Path("android/app/build.gradle.kts")
-          ]
-
-          for file in files:
-              if file.exists():
-                  text = file.read_text()
-                  if file.name.endswith(".kts"):
-                      import re
-                      text = re.sub(
-                          r'compileSdk\s*=\s*\d+',
-                          'compileSdk = 36',
-                          text
-                      )
-                  else:
-                      import re
-                      text = re.sub(
-                          r'compileSdk\s+\d+',
-                          'compileSdk 36',
-                          text
-                      )
-                  file.write_text(text)
-                  print(f"Updated {file}")
-          PY
-
-      - name: Flutter dependencies
+      - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Check Flutter
-        run: flutter doctor -v
-
-      - name: Build WAYVO APK
+      - name: Build Release APK
         run: flutter build apk --release
 
       - name: Upload WAYVO APK
