@@ -36,25 +36,30 @@ jobs:
 
       # 4. Setup Android SDK
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       # 5. Install Android SDK 36
-      - name: Install SDK 36
+      - name: Install Android SDK 36
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-36"
-          sdkmanager "build-tools;36.0.0"
+          sdkmanager --install "platform-tools"
+          sdkmanager --install "platforms;android-36"
+          sdkmanager --install "build-tools;36.0.0"
           yes | sdkmanager --licenses || true
 
       # 6. Check Flutter
       - name: Flutter Doctor
         run: flutter doctor -v
 
-      # 7. Create Android platform if missing
+      # 7. Prepare Android platform
       - name: Prepare Android platform
         run: |
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
             flutter create --platforms=android .
+          fi
+
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            echo "ERROR: Android Gradle file not found!"
+            exit 1
           fi
 
       # 8. Update compileSdk to 36
@@ -63,44 +68,52 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
+          import sys
 
           files = [
               Path("android/app/build.gradle"),
               Path("android/app/build.gradle.kts")
           ]
 
+          updated = False
+
           for file in files:
-              if file.exists():
-                  text = file.read_text()
+              if not file.exists():
+                  continue
 
-                  text = re.sub(
-                      r'compileSdkVersion\s+\d+',
-                      'compileSdkVersion 36',
-                      text
-                  )
+              content = file.read_text()
 
-                  text = re.sub(
-                      r'compileSdk\s*=\s*\d+',
+              patterns = [
+                  r'compileSdkVersion\s+\d+',
+                  r'compileSdk\s*=\s*\d+',
+                  r'compileSdk\s+\d+'
+              ]
+
+              for pattern in patterns:
+                  content, count = re.subn(
+                      pattern,
                       'compileSdk = 36',
-                      text
+                      content
                   )
 
-                  text = re.sub(
-                      r'compileSdk\s+\d+',
-                      'compileSdk 36',
-                      text
-                  )
+                  if count > 0:
+                      updated = True
 
-                  file.write_text(text)
-                  print("Updated:", file)
+              file.write_text(content)
+              print("Checked:", file)
 
+          if not updated:
+              print("ERROR: compileSdk declaration not found!")
+              sys.exit(1)
+
+          print("SUCCESS: compileSdk configured to 36")
           PY
 
-      # 9. Get dependencies
+      # 9. Get Flutter dependencies
       - name: Flutter Pub Get
         run: flutter pub get
 
-      # 10. Check project
+      # 10. Analyze Flutter project
       - name: Analyze Flutter
         run: flutter analyze
         continue-on-error: true
@@ -109,8 +122,21 @@ jobs:
       - name: Build WAYVO APK
         run: flutter build apk --release
 
-      # 12. Upload APK
-      - name: Upload APK
+      # 12. Verify APK
+      - name: Verify APK
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK file was not generated!"
+            exit 1
+          fi
+
+          ls -lh "$APK"
+          echo "WAYVO APK BUILD SUCCESSFUL"
+
+      # 13. Upload APK
+      - name: Upload WAYVO APK
         uses: actions/upload-artifact@v4
         with:
           name: WAYVO-Release-APK
