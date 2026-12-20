@@ -16,63 +16,53 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Download project
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2. Setup Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Setup Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      # 4. Setup Android SDK
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
-      # 5. Accept Android licenses
-      - name: Accept Android Licenses
-        shell: bash
-        run: |
-          set +o pipefail
-          yes | sdkmanager --licenses
-          set -o pipefail
-
-      # 6. Install Android SDK packages
-      - name: Install Android SDK Packages
+      - name: Install Android SDK packages
         run: |
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      # 7. Verify SDK and Flutter
-      - name: Verify Android SDK
-        run: |
-          flutter doctor -v
-          sdkmanager --list_installed
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses
 
-      # 8. Get dependencies
+      - name: Check Flutter
+        run: flutter doctor -v
+
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      # 9. Build Release APK
-      - name: Build Release APK
+      - name: Build WAYVO Release APK
         run: flutter build apk --release
 
-      # 10. Upload APK
+      - name: Verify APK
+        run: |
+          ls -lh build/app/outputs/flutter-apk/
+          test -f build/app/outputs/flutter-apk/app-release.apk
+
       - name: Upload WAYVO APK
         uses: actions/upload-artifact@v4
         with:
           name: WAYVO-Release-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          retention-days: 14
