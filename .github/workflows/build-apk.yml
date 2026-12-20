@@ -16,26 +16,29 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
+      # 4. Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: ''
 
+      # 5. Install SDK packages
       - name: Install Android SDK packages
         run: |
           sdkmanager --install \
@@ -43,23 +46,44 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
+      # 6. Accept licenses
       - name: Accept Android licenses
-        run: yes | sdkmanager --licenses
+        run: yes | sdkmanager --licenses || true
 
+      # 7. Check Flutter
       - name: Check Flutter
         run: flutter doctor -v
 
+      # 8. Get dependencies
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Build WAYVO Release APK
-        run: flutter build apk --release
+      # 9. Diagnose old Android embedding
+      - name: Diagnose Android V1 Embedding
+        run: |
+          echo "Checking project for old Android embedding..."
 
+          grep -RInE \
+            'androidPackage:|io\.flutter\.app\.FlutterActivity|io\.flutter\.app\.FlutterApplication|PluginRegistry\.Registrar' \
+            android "$HOME/.pub-cache/hosted/pub.dev" \
+            --include="pubspec.yaml" \
+            --include="*.java" \
+            --include="*.kt" \
+            --include="AndroidManifest.xml" || true
+
+          echo "Plugin diagnosis completed."
+
+      # 10. Build APK
+      - name: Build WAYVO Release APK
+        run: flutter build apk --release -v
+
+      # 11. Verify APK
       - name: Verify APK
         run: |
-          ls -lh build/app/outputs/flutter-apk/
           test -f build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
 
+      # 12. Upload APK
       - name: Upload WAYVO APK
         uses: actions/upload-artifact@v4
         with:
