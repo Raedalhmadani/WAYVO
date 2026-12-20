@@ -31,10 +31,16 @@ jobs:
           channel: stable
           cache: true
 
-      # Restore missing Android Gradle files
-      - name: Restore Android project
+      # Backup all important WAYVO files
+      - name: Backup WAYVO source files
         run: |
           mkdir -p /tmp/wayvo-backup
+
+          test -s lib/main.dart
+          test -s pubspec.yaml
+
+          cp lib/main.dart /tmp/wayvo-backup/main.dart
+          cp pubspec.yaml /tmp/wayvo-backup/pubspec.yaml
 
           cp android/app/src/main/AndroidManifest.xml \
             /tmp/wayvo-backup/AndroidManifest.xml
@@ -42,11 +48,18 @@ jobs:
           cp android/app/src/main/kotlin/com/example/wayvo/MainActivity.kt \
             /tmp/wayvo-backup/MainActivity.kt
 
+      # Restore Android project structure
+      - name: Restore Android project
+        run: |
           flutter create \
             --platforms=android \
             --org=com.example \
             --project-name=wayvo \
             --overwrite .
+
+          # Restore original WAYVO application
+          cp /tmp/wayvo-backup/main.dart lib/main.dart
+          cp /tmp/wayvo-backup/pubspec.yaml pubspec.yaml
 
           cp /tmp/wayvo-backup/AndroidManifest.xml \
             android/app/src/main/AndroidManifest.xml
@@ -54,11 +67,21 @@ jobs:
           cp /tmp/wayvo-backup/MainActivity.kt \
             android/app/src/main/kotlin/com/example/wayvo/MainActivity.kt
 
+          # Verify that WAYVO was restored
+          grep -q "WAYVO Navigation" lib/main.dart
+          grep -q "class NavigationPage" lib/main.dart
+
+          if grep -q "Flutter Demo Home Page" lib/main.dart; then
+            echo "ERROR: Flutter Demo replaced WAYVO"
+            exit 1
+          fi
+
           test -f android/settings.gradle -o -f android/settings.gradle.kts
           test -f android/build.gradle -o -f android/build.gradle.kts
           test -f android/app/build.gradle -o -f android/app/build.gradle.kts
           test -f android/gradle/wrapper/gradle-wrapper.properties
 
+      # Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
@@ -72,9 +95,11 @@ jobs:
       - name: Accept Android licenses
         run: yes | sdkmanager --licenses || true
 
+      # Flutter diagnostics
       - name: Check Flutter
         run: flutter doctor -v
 
+      # Compile SDK 36
       - name: Set Compile SDK 36
         run: |
           python3 - <<'PY'
@@ -86,34 +111,58 @@ jobs:
               Path("android/app/build.gradle"),
           ]
 
-          f = next((p for p in files if p.exists()), None)
-          if f is None:
+          gradle_file = next(
+              (p for p in files if p.exists()), None
+          )
+
+          if gradle_file is None:
               raise SystemExit("App Gradle file missing")
 
-          s = f.read_text()
+          source = gradle_file.read_text()
 
           patterns = [
-              (r'compileSdk\s*=\s*flutter\.compileSdkVersion',
-               'compileSdk = 36'),
-              (r'compileSdkVersion\s+flutter\.compileSdkVersion',
-               'compileSdkVersion 36'),
+              (
+                  r'compileSdk\s*=\s*flutter\.compileSdkVersion',
+                  'compileSdk = 36'
+              ),
+              (
+                  r'compileSdkVersion\s+flutter\.compileSdkVersion',
+                  'compileSdkVersion 36'
+              ),
           ]
 
           for pattern, replacement in patterns:
-              s, count = re.subn(pattern, replacement, s, count=1)
+              source, count = re.subn(
+                  pattern, replacement, source, count=1
+              )
               if count:
                   break
 
-          if not re.search(r'compileSdk\s*=\s*36|compileSdkVersion\s+36', s):
+          if not re.search(
+              r'compileSdk\s*=\s*36|compileSdkVersion\s+36',
+              source
+          ):
               raise SystemExit("Could not configure compileSdk 36")
 
-          f.write_text(s)
+          gradle_file.write_text(source)
+
+          app_source = Path("lib/main.dart").read_text()
+
+          if "class NavigationPage" not in app_source:
+              raise SystemExit("WAYVO interface missing")
+
+          if "Flutter Demo Home Page" in app_source:
+              raise SystemExit("Flutter Demo detected")
+
+          print("WAYVO source verification passed")
           print("Compile SDK 36 configured")
           PY
 
+      # Dependencies
       - name: Get Flutter dependencies
         run: flutter pub get
 
+      # Android diagnostics
       - name: Diagnose Android Embedding
         run: |
           echo "Checking MainActivity..."
@@ -123,7 +172,7 @@ jobs:
           grep -n -A2 flutterEmbedding \
             android/app/src/main/AndroidManifest.xml
 
-          echo "Searching old plugin references..."
+          echo "Checking Flutter plugins..."
 
           grep -RInE \
             'io\.flutter\.app\.FlutterActivity|io\.flutter\.app\.FlutterApplication|PluginRegistry\.Registrar|androidPackage:' \
@@ -133,14 +182,24 @@ jobs:
             --include="*.kt" \
             --include="AndroidManifest.xml" || true
 
+      # Final source verification
+      - name: Verify WAYVO before build
+        run: |
+          test -s lib/main.dart
+          grep -q "WAYVO Navigation" lib/main.dart
+          grep -q "NavigationPage" lib/main.dart
+
+      # Release APK
       - name: Build WAYVO Release APK
         run: flutter build apk --release -v
 
+      # APK verification
       - name: Verify APK
         run: |
           test -s build/app/outputs/flutter-apk/app-release.apk
           ls -lh build/app/outputs/flutter-apk/app-release.apk
 
+      # Upload
       - name: Upload WAYVO APK
         uses: actions/upload-artifact@v4
         with:
