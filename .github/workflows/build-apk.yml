@@ -16,74 +16,131 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2. Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      # 4. Android SDK
+      # Restore missing Android Gradle files
+      - name: Restore Android project
+        run: |
+          mkdir -p /tmp/wayvo-backup
+
+          cp android/app/src/main/AndroidManifest.xml \
+            /tmp/wayvo-backup/AndroidManifest.xml
+
+          cp android/app/src/main/kotlin/com/example/wayvo/MainActivity.kt \
+            /tmp/wayvo-backup/MainActivity.kt
+
+          flutter create \
+            --platforms=android \
+            --org=com.example \
+            --project-name=wayvo \
+            --overwrite .
+
+          cp /tmp/wayvo-backup/AndroidManifest.xml \
+            android/app/src/main/AndroidManifest.xml
+
+          cp /tmp/wayvo-backup/MainActivity.kt \
+            android/app/src/main/kotlin/com/example/wayvo/MainActivity.kt
+
+          test -f android/settings.gradle -o -f android/settings.gradle.kts
+          test -f android/build.gradle -o -f android/build.gradle.kts
+          test -f android/app/build.gradle -o -f android/app/build.gradle.kts
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      # 5. Install SDK packages
-      - name: Install Android SDK packages
+      - name: Install Android SDK
         run: |
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      # 6. Accept licenses
       - name: Accept Android licenses
         run: yes | sdkmanager --licenses || true
 
-      # 7. Check Flutter
       - name: Check Flutter
         run: flutter doctor -v
 
-      # 8. Get dependencies
+      - name: Set Compile SDK 36
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          files = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
+
+          f = next((p for p in files if p.exists()), None)
+          if f is None:
+              raise SystemExit("App Gradle file missing")
+
+          s = f.read_text()
+
+          patterns = [
+              (r'compileSdk\s*=\s*flutter\.compileSdkVersion',
+               'compileSdk = 36'),
+              (r'compileSdkVersion\s+flutter\.compileSdkVersion',
+               'compileSdkVersion 36'),
+          ]
+
+          for pattern, replacement in patterns:
+              s, count = re.subn(pattern, replacement, s, count=1)
+              if count:
+                  break
+
+          if not re.search(r'compileSdk\s*=\s*36|compileSdkVersion\s+36', s):
+              raise SystemExit("Could not configure compileSdk 36")
+
+          f.write_text(s)
+          print("Compile SDK 36 configured")
+          PY
+
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      # 9. Diagnose old Android embedding
-      - name: Diagnose Android V1 Embedding
+      - name: Diagnose Android Embedding
         run: |
-          echo "Checking project for old Android embedding..."
+          echo "Checking MainActivity..."
+          cat android/app/src/main/kotlin/com/example/wayvo/MainActivity.kt
+
+          echo "Checking Android Manifest..."
+          grep -n -A2 flutterEmbedding \
+            android/app/src/main/AndroidManifest.xml
+
+          echo "Searching old plugin references..."
 
           grep -RInE \
-            'androidPackage:|io\.flutter\.app\.FlutterActivity|io\.flutter\.app\.FlutterApplication|PluginRegistry\.Registrar' \
+            'io\.flutter\.app\.FlutterActivity|io\.flutter\.app\.FlutterApplication|PluginRegistry\.Registrar|androidPackage:' \
             android "$HOME/.pub-cache/hosted/pub.dev" \
             --include="pubspec.yaml" \
             --include="*.java" \
             --include="*.kt" \
             --include="AndroidManifest.xml" || true
 
-          echo "Plugin diagnosis completed."
-
-      # 10. Build APK
       - name: Build WAYVO Release APK
         run: flutter build apk --release -v
 
-      # 11. Verify APK
       - name: Verify APK
         run: |
-          test -f build/app/outputs/flutter-apk/app-release.apk
+          test -s build/app/outputs/flutter-apk/app-release.apk
           ls -lh build/app/outputs/flutter-apk/app-release.apk
 
-      # 12. Upload APK
       - name: Upload WAYVO APK
         uses: actions/upload-artifact@v4
         with:
