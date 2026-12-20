@@ -15,62 +15,60 @@ jobs:
     name: Build WAYVO Release APK
     runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
+      # 1. Download project
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Setup Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Setup Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
+      # 4. Setup Android SDK
       - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      # 5. Accept Android licenses
+      - name: Accept Android Licenses
         shell: bash
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -f "$SDKMANAGER" ]; then
-            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          fi
-
-          if [ -z "$SDKMANAGER" ] || [ ! -f "$SDKMANAGER" ]; then
-            echo "Android SDK manager not found"
-            exit 1
-          fi
-
-          chmod +x "$SDKMANAGER"
-
           set +o pipefail
-          yes | "$SDKMANAGER" --licenses
+          yes | sdkmanager --licenses
           set -o pipefail
 
-          "$SDKMANAGER" --install \
+      # 6. Install Android SDK packages
+      - name: Install Android SDK Packages
+        run: |
+          sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
+      # 7. Verify SDK and Flutter
       - name: Verify Android SDK
         run: |
           flutter doctor -v
-          sdkmanager --list_installed || true
+          sdkmanager --list_installed
 
+      # 8. Get dependencies
       - name: Get Flutter dependencies
         run: flutter pub get
 
+      # 9. Build Release APK
       - name: Build Release APK
         run: flutter build apk --release
 
+      # 10. Upload APK
       - name: Upload WAYVO APK
         uses: actions/upload-artifact@v4
         with:
