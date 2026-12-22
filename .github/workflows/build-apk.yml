@@ -159,7 +159,7 @@ jobs:
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      # 10. Fix Mapbox 2.12.0 compileSdk
+      # 10. Fix Mapbox Android Compile SDK
       - name: Fix Mapbox Android Compile SDK
         run: |
           python3 - <<'PY'
@@ -182,13 +182,11 @@ jobs:
                   "Mapbox Android Gradle file not found"
               )
 
-          updated = False
-
           for file in files:
               source = file.read_text()
 
               source, count = re.subn(
-                  r'(?m)^(\s*)compileSdk\s+33\s*$',
+                  r'(?m)^(\s*)compileSdk\s*=?\s*33\s*$',
                   r'\g<1>compileSdk 36',
                   source,
                   count=1
@@ -200,13 +198,9 @@ jobs:
                   )
 
               file.write_text(source)
-              updated = True
 
               print(f"Updated: {file}")
               print("Mapbox compileSdk changed to 36")
-
-          if not updated:
-              raise SystemExit("Mapbox compileSdk was not updated")
           PY
 
       # 11. Android diagnostics
@@ -233,9 +227,19 @@ jobs:
 
           echo "WAYVO source verification passed"
 
-      # 13. Build APK
+      # 13. Build APK with Mapbox
       - name: Build WAYVO Release APK
-        run: flutter build apk --release -v
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$MAPBOX_ACCESS_TOKEN" ]; then
+            echo "ERROR: Mapbox token is missing"
+            exit 1
+          fi
+
+          flutter build apk --release \
+            --dart-define=MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN" \
+            -v
 
       # 14. Verify APK
       - name: Verify APK
