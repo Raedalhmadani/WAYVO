@@ -16,22 +16,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      # Backup all important WAYVO files
+      # 4. Backup WAYVO files
       - name: Backup WAYVO source files
         run: |
           mkdir -p /tmp/wayvo-backup
@@ -48,7 +51,7 @@ jobs:
           cp android/app/src/main/kotlin/com/example/wayvo/MainActivity.kt \
             /tmp/wayvo-backup/MainActivity.kt
 
-      # Restore Android project structure
+      # 5. Restore Android project
       - name: Restore Android project
         run: |
           flutter create \
@@ -57,7 +60,6 @@ jobs:
             --project-name=wayvo \
             --overwrite .
 
-          # Restore original WAYVO application
           cp /tmp/wayvo-backup/main.dart lib/main.dart
           cp /tmp/wayvo-backup/pubspec.yaml pubspec.yaml
 
@@ -67,7 +69,6 @@ jobs:
           cp /tmp/wayvo-backup/MainActivity.kt \
             android/app/src/main/kotlin/com/example/wayvo/MainActivity.kt
 
-          # Verify that WAYVO was restored
           grep -q "WAYVO Navigation" lib/main.dart
           grep -q "class NavigationPage" lib/main.dart
 
@@ -81,11 +82,11 @@ jobs:
           test -f android/app/build.gradle -o -f android/app/build.gradle.kts
           test -f android/gradle/wrapper/gradle-wrapper.properties
 
-      # Android SDK
+      # 6. Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK
+      - name: Install Android SDK 36
         run: |
           sdkmanager --install \
             "platform-tools" \
@@ -95,12 +96,12 @@ jobs:
       - name: Accept Android licenses
         run: yes | sdkmanager --licenses || true
 
-      # Flutter diagnostics
+      # 7. Flutter diagnostics
       - name: Check Flutter
         run: flutter doctor -v
 
-      # Compile SDK 36
-      - name: Set Compile SDK 36
+      # 8. Set app compileSdk 36
+      - name: Set App Compile SDK 36
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -129,6 +130,10 @@ jobs:
                   r'compileSdkVersion\s+flutter\.compileSdkVersion',
                   'compileSdkVersion 36'
               ),
+              (
+                  r'compileSdk\s+flutter\.compileSdkVersion',
+                  'compileSdk 36'
+              ),
           ]
 
           for pattern, replacement in patterns:
@@ -139,75 +144,72 @@ jobs:
                   break
 
           if not re.search(
-              r'compileSdk\s*=\s*36|compileSdkVersion\s+36',
+              r'compileSdk\s*=\s*36|compileSdk\s+36|compileSdkVersion\s+36',
               source
           ):
-              raise SystemExit("Could not configure compileSdk 36")
+              raise SystemExit(
+                  "Could not configure app compileSdk 36"
+              )
 
           gradle_file.write_text(source)
-
-          app_source = Path("lib/main.dart").read_text()
-
-          if "class NavigationPage" not in app_source:
-              raise SystemExit("WAYVO interface missing")
-
-          if "Flutter Demo Home Page" in app_source:
-              raise SystemExit("Flutter Demo detected")
-
-          print("WAYVO source verification passed")
-          print("Compile SDK 36 configured")
+          print("App compileSdk configured to 36")
           PY
 
-      # Dependencies
+      # 9. Get dependencies
       - name: Get Flutter dependencies
         run: flutter pub get
+
+      # 10. Fix Mapbox 2.12.0 compileSdk
       - name: Fix Mapbox Android Compile SDK
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          cache = (
+              Path.home()
+              / ".pub-cache"
+              / "hosted"
+              / "pub.dev"
+          )
 
           files = list(cache.glob(
               "mapbox_maps_flutter-*/android/build.gradle"
           ))
 
           if not files:
-              files = list(cache.glob(
-                  "mapbox_maps_flutter-*/android/build.gradle.kts"
-              ))
+              raise SystemExit(
+                  "Mapbox Android Gradle file not found"
+              )
 
-          if not files:
-              raise SystemExit("Mapbox Android Gradle file not found")
+          updated = False
 
           for file in files:
-              text = file.read_text()
+              source = file.read_text()
 
-              text, count = re.subn(
-                  r'compileSdkVersion\s+33\b',
-                  'compileSdkVersion 36',
-                  text
+              source, count = re.subn(
+                  r'(?m)^(\s*)compileSdk\s+33\s*$',
+                  r'\g<1>compileSdk 36',
+                  source,
+                  count=1
               )
 
               if count == 0:
-                  text, count = re.subn(
-                      r'compileSdk\s*=\s*33\b',
-                      'compileSdk = 36',
-                      text
-                  )
-
-              if count == 0:
                   raise SystemExit(
-                      f"Could not update compileSdk in {file}"
+                      f"Could not find compileSdk 33 in {file}"
                   )
 
-              file.write_text(text)
-              print(f"Updated: {file}")
+              file.write_text(source)
+              updated = True
 
-          print("Mapbox compileSdk updated to 36")
+              print(f"Updated: {file}")
+              print("Mapbox compileSdk changed to 36")
+
+          if not updated:
+              raise SystemExit("Mapbox compileSdk was not updated")
           PY
-      # Android diagnostics
+
+      # 11. Android diagnostics
       - name: Diagnose Android Embedding
         run: |
           echo "Checking MainActivity..."
@@ -217,34 +219,31 @@ jobs:
           grep -n -A2 flutterEmbedding \
             android/app/src/main/AndroidManifest.xml
 
-          echo "Checking Flutter plugins..."
-
-          grep -RInE \
-            'io\.flutter\.app\.FlutterActivity|io\.flutter\.app\.FlutterApplication|PluginRegistry\.Registrar|androidPackage:' \
-            android "$HOME/.pub-cache/hosted/pub.dev" \
-            --include="pubspec.yaml" \
-            --include="*.java" \
-            --include="*.kt" \
-            --include="AndroidManifest.xml" || true
-
-      # Final source verification
+      # 12. Verify WAYVO
       - name: Verify WAYVO before build
         run: |
           test -s lib/main.dart
           grep -q "WAYVO Navigation" lib/main.dart
           grep -q "NavigationPage" lib/main.dart
 
-      # Release APK
+          if grep -q "Flutter Demo Home Page" lib/main.dart; then
+            echo "Flutter Demo detected"
+            exit 1
+          fi
+
+          echo "WAYVO source verification passed"
+
+      # 13. Build APK
       - name: Build WAYVO Release APK
         run: flutter build apk --release -v
 
-      # APK verification
+      # 14. Verify APK
       - name: Verify APK
         run: |
           test -s build/app/outputs/flutter-apk/app-release.apk
           ls -lh build/app/outputs/flutter-apk/app-release.apk
 
-      # Upload
+      # 15. Upload APK
       - name: Upload WAYVO APK
         uses: actions/upload-artifact@v4
         with:
