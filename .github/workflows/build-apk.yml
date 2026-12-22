@@ -100,7 +100,7 @@ jobs:
       - name: Check Flutter
         run: flutter doctor -v
 
-      # 8. Set app compileSdk 36
+      # 8. Set App Compile SDK 36
       - name: Set App Compile SDK 36
         run: |
           python3 - <<'PY'
@@ -174,33 +174,46 @@ jobs:
           )
 
           files = list(cache.glob(
-              "mapbox_maps_flutter-*/android/build.gradle"
+              "mapbox_maps_flutter-2.12.0/android/build.gradle"
           ))
 
           if not files:
               raise SystemExit(
-                  "Mapbox Android Gradle file not found"
+                  "ERROR: Mapbox Gradle file not found"
               )
 
           for file in files:
               source = file.read_text()
 
-              source, count = re.subn(
-                  r'(?m)^(\s*)compileSdk\s*=?\s*33\s*$',
-                  r'\g<1>compileSdk 36',
-                  source,
-                  count=1
+              pattern = (
+                  r'(?m)^([ \t]*)(compileSdkVersion|compileSdk)\b.*$'
+              )
+
+              updated, count = re.subn(
+                  pattern,
+                  lambda match: match.group(1) + match.group(2) + " 36",
+                  source
               )
 
               if count == 0:
+                  print("Mapbox Gradle contents:")
+                  for line in source.splitlines():
+                      if "compileSdk" in line:
+                          print(line)
+
                   raise SystemExit(
-                      f"Could not find compileSdk 33 in {file}"
+                      "ERROR: Could not locate Mapbox compileSdk declaration"
                   )
 
-              file.write_text(source)
+              file.write_text(updated)
 
-              print(f"Updated: {file}")
-              print("Mapbox compileSdk changed to 36")
+              print(f"Updated Mapbox Gradle: {file}")
+              print(f"Updated declarations: {count}")
+
+              for line in updated.splitlines():
+                  if "compileSdk" in line:
+                      print(line)
+
           PY
 
       # 11. Android diagnostics
