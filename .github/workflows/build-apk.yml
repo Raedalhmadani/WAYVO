@@ -161,7 +161,52 @@ jobs:
       # Dependencies
       - name: Get Flutter dependencies
         run: flutter pub get
+      - name: Fix Mapbox Android Compile SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+
+          files = list(cache.glob(
+              "mapbox_maps_flutter-*/android/build.gradle"
+          ))
+
+          if not files:
+              files = list(cache.glob(
+                  "mapbox_maps_flutter-*/android/build.gradle.kts"
+              ))
+
+          if not files:
+              raise SystemExit("Mapbox Android Gradle file not found")
+
+          for file in files:
+              text = file.read_text()
+
+              text, count = re.subn(
+                  r'compileSdkVersion\s+33\b',
+                  'compileSdkVersion 36',
+                  text
+              )
+
+              if count == 0:
+                  text, count = re.subn(
+                      r'compileSdk\s*=\s*33\b',
+                      'compileSdk = 36',
+                      text
+                  )
+
+              if count == 0:
+                  raise SystemExit(
+                      f"Could not update compileSdk in {file}"
+                  )
+
+              file.write_text(text)
+              print(f"Updated: {file}")
+
+          print("Mapbox compileSdk updated to 36")
+          PY
       # Android diagnostics
       - name: Diagnose Android Embedding
         run: |
