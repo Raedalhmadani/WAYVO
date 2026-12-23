@@ -3,7 +3,7 @@ name: wayvo
 description: WAYVO Navigation App
 publish_to: 'none'
 
-version: 1.0.0+2
+version: 1.0.0+3
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -27,4 +27,4 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/a_clean_graphic_asset_on_a_transparent_checkerboar.png
+    - assets/images/navigation_arrow.png
