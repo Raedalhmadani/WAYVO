@@ -25,3 +25,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/images/a_clean_graphic_asset_on_a_transparent_checkerboar.png
