@@ -301,6 +301,8 @@ class _NavigationPageState extends State<NavigationPage>
                 topImage: _arrowBytes,
                 bearingImage: _arrowBytes,
                 shadowImage: Uint8List(0),
+                scaleExpression:
+                    '["interpolate",["linear"],["zoom"],0,0.15,20,0.15]',
               ),
             ),
           ),
@@ -348,7 +350,7 @@ class _NavigationPageState extends State<NavigationPage>
     if (position == null || map == null) return;
 
     try {
-              await map.flyTo(
+             await map.flyTo(
         CameraOptions(
           center: Point(
             coordinates: Position(
@@ -1116,7 +1118,7 @@ class _NavigationPageState extends State<NavigationPage>
 
       if (mounted) setState(() {});
     } catch (e) {
-      debugPrint('Save trips error: $e');
+      debugPrint('Save trip error: $e');
     }
   }
 
@@ -1681,7 +1683,7 @@ class _NavigationPageState extends State<NavigationPage>
 
                     const SizedBox(height: 8),
 
-                    // SMALL START / STOP BUTTON
+                    // START / STOP BUTTON
                     SizedBox(
                       width: 220,
                       height: 44,
