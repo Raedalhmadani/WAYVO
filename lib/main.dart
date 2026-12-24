@@ -12,10 +12,6 @@ import 'package:http/http.dart' as http;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// =====================================================
-// WAYVO COLORS
-// =====================================================
-
 const Color wayvoGreen = Color(0xFF00D99A);
 const Color wayvoSecondary = Color(0xFF00B879);
 const Color wayvoBackground = Color(0xFF064B38);
@@ -70,7 +66,6 @@ class NavigationPage extends StatefulWidget {
 
 class _NavigationPageState extends State<NavigationPage>
     with WidgetsBindingObserver {
-
   MapboxMap? _map;
 
   final TextEditingController _searchController =
@@ -119,16 +114,10 @@ class _NavigationPageState extends State<NavigationPage>
   static const String _routeSourceId = 'wayvo-route-source';
   static const String _routeLayerId = 'wayvo-route-layer';
 
-  // ===================================================
-  // INIT / DISPOSE
-  // ===================================================
-
   @override
   void initState() {
     super.initState();
-
     WidgetsBinding.instance.addObserver(this);
-
     _loadSavedTrips();
     _configureVoice();
 
@@ -153,9 +142,7 @@ class _NavigationPageState extends State<NavigationPage>
     }
   }
 
-  // ===================================================
   // VOICE
-  // ===================================================
 
   Future<void> _configureVoice() async {
     try {
@@ -171,7 +158,6 @@ class _NavigationPageState extends State<NavigationPage>
 
   Future<void> _speak(String text) async {
     if (!_voiceEnabled || text.isEmpty) return;
-
     try {
       await _tts.stop();
       await _tts.speak(text);
@@ -180,9 +166,7 @@ class _NavigationPageState extends State<NavigationPage>
     }
   }
 
-  // ===================================================
   // GPS PERMISSIONS
-  // ===================================================
 
   Future<bool> _checkGps() async {
     try {
@@ -217,9 +201,7 @@ class _NavigationPageState extends State<NavigationPage>
     }
   }
 
-  // ===================================================
   // GPS UPDATES
-  // ===================================================
 
   Future<void> _startGPS() async {
     try {
@@ -275,9 +257,7 @@ class _NavigationPageState extends State<NavigationPage>
     }
   }
 
-  // ===================================================
-  // LOAD CUSTOM ARROW
-  // ===================================================
+  // ARROW IMAGE
 
   Future<void> _loadArrowImage() async {
     if (_arrowBytes != null || _loadingArrow) return;
@@ -286,30 +266,21 @@ class _NavigationPageState extends State<NavigationPage>
 
     try {
       final data = await rootBundle.load(arrowAsset);
-
       _arrowBytes = data.buffer.asUint8List(
         data.offsetInBytes,
         data.lengthInBytes,
       );
-
       debugPrint('WAYVO arrow image loaded');
     } catch (e) {
       debugPrint('WAYVO arrow asset error: $e');
-      _showMessage(
-        'تعذر تحميل صورة السهم. تحقق من pubspec.yaml',
-      );
+      _showMessage('تعذر تحميل صورة السهم. تحقق من pubspec.yaml');
     } finally {
       _loadingArrow = false;
     }
   }
 
-  // ===================================================
-  // CUSTOM MAPBOX LOCATION PUCK
-  // ===================================================
-
   Future<void> _enableLocationPuck() async {
     final map = _map;
-
     if (map == null || !_mapStyleLoaded) return;
 
     try {
@@ -348,7 +319,6 @@ class _NavigationPageState extends State<NavigationPage>
       }
 
       _locationPuckEnabled = true;
-      debugPrint('WAYVO custom location puck enabled');
     } catch (e) {
       _locationPuckEnabled = false;
       debugPrint('WAYVO puck error: $e');
@@ -364,14 +334,12 @@ class _NavigationPageState extends State<NavigationPage>
           ),
         );
       } catch (fallbackError) {
-        debugPrint('WAYVO default puck error: $fallbackError');
+        debugPrint('Default puck error: $fallbackError');
       }
     }
   }
 
-  // ===================================================
   // CAMERA
-  // ===================================================
 
   Future<void> _moveToCurrentLocation() async {
     final position = _currentPosition;
@@ -407,9 +375,7 @@ class _NavigationPageState extends State<NavigationPage>
     _updateNavigationInstruction();
   }
 
-  // ===================================================
-  // MAP INIT
-  // ===================================================
+  // MAP
 
   void _onMapCreated(MapboxMap map) {
     _map = map;
@@ -424,15 +390,12 @@ class _NavigationPageState extends State<NavigationPage>
       await map.compass.updateSettings(
         CompassSettings(enabled: true),
       );
-
       await map.scaleBar.updateSettings(
         ScaleBarSettings(enabled: false),
       );
-
       await map.logo.updateSettings(
         LogoSettings(enabled: false),
       );
-
       await map.attribution.updateSettings(
         AttributionSettings(enabled: true),
       );
@@ -455,32 +418,33 @@ class _NavigationPageState extends State<NavigationPage>
       );
     }
 
-    return MapWidget(
-      key: const ValueKey('wayvo-map'),
-      styleUri: MapboxStyles.DARK,
-      cameraOptions: CameraOptions(
-        center: Point(
-          coordinates: Position(43.9, 33.2),
+    return SizedBox.expand(
+      child: MapWidget(
+        key: const ValueKey('wayvo-map'),
+        styleUri: MapboxStyles.DARK,
+        cameraOptions: CameraOptions(
+          center: Point(
+            coordinates: Position(43.9, 33.2),
+          ),
+          zoom: 5.5,
         ),
-        zoom: 5.5,
+        onMapCreated: _onMapCreated,
+        onStyleLoadedListener: (data) async {
+          _mapStyleLoaded = true;
+          _routeLayerReady = false;
+          await _enableLocationPuck();
+          await _moveToCurrentLocation();
+        },
+        onMapLoadErrorListener: (data) {
+          debugPrint('Map load error: ${data.message}');
+          _showMessage('تعذر تحميل الخريطة');
+        },
       ),
-      onMapCreated: _onMapCreated,
-      onStyleLoadedListener: (data) async {
-        _mapStyleLoaded = true;
-        _routeLayerReady = false;
-
-        await _enableLocationPuck();
-        await _moveToCurrentLocation();
-      },
-      onMapLoadErrorListener: (data) {
-        debugPrint('Map load error: ${data.message}');
-        _showMessage('تعذر تحميل الخريطة');
-      },
     );
   }
 
   // ===================================================
-  // SEARCH
+  // SEARCH DESTINATION
   // ===================================================
 
   Future<void> _searchDestination() async {
@@ -676,6 +640,8 @@ class _NavigationPageState extends State<NavigationPage>
       _routeCoordinates.clear();
       _currentStepIndex = 0;
       _nextInstruction = 'تم اختيار الوجهة';
+      _distanceText = '--';
+      _durationText = '--';
     });
 
     await _map?.flyTo(
@@ -895,7 +861,7 @@ class _NavigationPageState extends State<NavigationPage>
   }
 
   // ===================================================
-  // DISTANCE
+  // DISTANCE CALCULATION
   // ===================================================
 
   double _distanceBetween(
@@ -1025,7 +991,7 @@ class _NavigationPageState extends State<NavigationPage>
   }
 
   // ===================================================
-  // START / STOP NAVIGATION
+  // START NAVIGATION
   // ===================================================
 
   Future<void> _startNavigation() async {
@@ -1285,23 +1251,36 @@ class _NavigationPageState extends State<NavigationPage>
     required VoidCallback onTap,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 9),
       child: Material(
-        color: wayvoDeep.withValues(alpha: 0.94),
+        color: wayvoDeep.withValues(alpha: 0.96),
         shape: const CircleBorder(
           side: BorderSide(
             color: wayvoGreen,
             width: 1.2,
           ),
         ),
-        child: IconButton(
-          tooltip: tooltip,
-          onPressed: onTap,
-          icon: Icon(icon, color: wayvoGreen),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: IconButton(
+            tooltip: tooltip,
+            padding: EdgeInsets.zero,
+            onPressed: onTap,
+            icon: Icon(
+              icon,
+              color: wayvoGreen,
+              size: 21,
+            ),
+          ),
         ),
       ),
     );
   }
+
+  // ===================================================
+  // COMPACT INFORMATION CARD
+  // ===================================================
 
   Widget _infoCard({
     required IconData icon,
@@ -1310,33 +1289,46 @@ class _NavigationPageState extends State<NavigationPage>
   }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(12),
-        margin: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 4,
+          vertical: 9,
+        ),
+        margin: const EdgeInsets.symmetric(horizontal: 3),
         decoration: BoxDecoration(
-          color: wayvoDeep,
-          borderRadius: BorderRadius.circular(14),
+          color: wayvoDeep.withValues(alpha: 0.97),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: wayvoGreen.withValues(alpha: 0.45),
           ),
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: wayvoGreen, size: 22),
-            const SizedBox(height: 7),
+            Icon(
+              icon,
+              color: wayvoGreen,
+              size: 19,
+            ),
+            const SizedBox(height: 5),
             Text(
               title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: wayvoMuted,
-                fontSize: 11,
+                fontSize: 10,
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              value,
-              style: const TextStyle(
-                color: wayvoWhite,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                style: const TextStyle(
+                  color: wayvoWhite,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ],
@@ -1352,346 +1344,388 @@ class _NavigationPageState extends State<NavigationPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          Positioned.fill(child: _buildMap()),
-
-          // TOP AREA
-          SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: wayvoDeep,
-                          borderRadius: BorderRadius.circular(15),
-                          border: Border.all(color: wayvoGreen),
-                        ),
-                        child: const Icon(
-                          Icons.navigation_rounded,
-                          color: wayvoGreen,
-                          size: 28,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'WAYVO',
-                          style: TextStyle(
-                            color: wayvoWhite,
-                            fontSize: 25,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 2,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _showSavedTrips,
-                        icon: const Icon(
-                          Icons.history,
-                          color: wayvoWhite,
-                          size: 27,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // SEARCH
-                Container(
-                  margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: wayvoDeep.withValues(alpha: 0.97),
-                    borderRadius: BorderRadius.circular(17),
-                    border: Border.all(
-                      color: wayvoGreen.withValues(alpha: 0.8),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: _isSearching
-                            ? null
-                            : _searchDestination,
-                        icon: const Icon(
-                          Icons.search,
-                          color: wayvoGreen,
-                          size: 27,
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => _searchDestination(),
-                          style: const TextStyle(
-                            color: wayvoWhite,
-                            fontSize: 16,
-                          ),
-                          decoration: const InputDecoration(
-                            hintText: 'إلى أين تريد الذهاب؟',
-                            hintStyle: TextStyle(color: wayvoMuted),
-                            border: InputBorder.none,
-                          ),
-                        ),
-                      ),
-                      if (_isSearching)
-                        const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            color: wayvoGreen,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                      IconButton(
-                        onPressed: _handleSearchBack,
-                        icon: const Icon(
-                          Icons.arrow_forward,
-                          color: wayvoGreen,
-                          size: 27,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                // STATUS
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 14),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: wayvoDeep.withValues(alpha: 0.90),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _gpsEnabled
-                            ? Icons.gps_fixed
-                            : Icons.gps_not_fixed,
-                        color: wayvoGreen,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _statusMessage,
-                          style: const TextStyle(
-                            color: wayvoWhite,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          setState(() {
-                            _isArabic = !_isArabic;
-                          });
-
-                          _configureVoice();
-
-                          _showMessage(
-                            _isArabic ? 'اللغة العربية' : 'English',
-                          );
-                        },
-                        child: Text(
-                          _isArabic ? 'AR' : 'EN',
-                          style: const TextStyle(
-                            color: wayvoGreen,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+      backgroundColor: wayvoBackground,
+      body: SizedBox.expand(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // FULL SCREEN MAP
+            Positioned.fill(
+              child: _buildMap(),
             ),
-          ),
 
-          // RIGHT CONTROLS
-          Positioned(
-            right: 14,
-            top: MediaQuery.of(context).size.height * 0.42,
-            child: Column(
-              children: [
-                _roundButton(
-                  icon: _is3D
-                      ? Icons.view_in_ar
-                      : Icons.threed_rotation,
-                  tooltip: 'تبديل 2D / 3D',
-                  onTap: _toggle3D,
-                ),
-                _roundButton(
-                  icon: Icons.my_location,
-                  tooltip: 'موقعي الحالي',
-                  onTap: () async {
-                    final success = await _checkGps();
-
-                    if (!success || !mounted) return;
-
-                    await _enableLocationPuck();
-                    await _moveToCurrentLocation();
-
-                    _showMessage('تم تحديد موقعك الحالي');
-                  },
-                ),
-                _roundButton(
-                  icon: _voiceEnabled
-                      ? Icons.volume_up
-                      : Icons.volume_off,
-                  tooltip: 'الصوت',
-                  onTap: () {
-                    setState(() {
-                      _voiceEnabled = !_voiceEnabled;
-                    });
-
-                    if (!_voiceEnabled) {
-                      _tts.stop();
-                    }
-
-                    _showMessage(
-                      _voiceEnabled
-                          ? 'تم تشغيل الصوت'
-                          : 'تم إيقاف الصوت',
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-
-          // BOTTOM INFORMATION
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 14,
-            child: SafeArea(
-              top: false,
+            // TOP SEARCH AND STATUS
+            SafeArea(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_destinationName.isNotEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(13),
-                      margin: const EdgeInsets.only(bottom: 9),
-                      decoration: BoxDecoration(
-                        color: wayvoDeep.withValues(alpha: 0.97),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: wayvoGreen),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.location_on,
-                                color: wayvoGreen,
-                              ),
-                              const SizedBox(width: 9),
-                              Expanded(
-                                child: Text(
-                                  _destinationName,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: wayvoWhite,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (_isNavigating) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              _nextInstruction,
-                              style: const TextStyle(
-                                color: wayvoGreen,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                  // HEADER
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      12, 5, 12, 0,
                     ),
-
-                  Row(
-                    children: [
-                      _infoCard(
-                        icon: Icons.route,
-                        title: 'المسافة',
-                        value: _distanceText,
-                      ),
-                      _infoCard(
-                        icon: Icons.access_time,
-                        title: 'الوقت المتوقع',
-                        value: _durationText,
-                      ),
-                      _infoCard(
-                        icon: Icons.speed,
-                        title: 'السرعة',
-                        value: _speedKmh.toStringAsFixed(0),
-                      ),
-                    ],
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: wayvoDeep.withValues(alpha: 0.96),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: wayvoGreen),
+                          ),
+                          child: const Icon(
+                            Icons.navigation_rounded,
+                            color: wayvoGreen,
+                            size: 23,
+                          ),
+                        ),
+                        const SizedBox(width: 9),
+                        const Expanded(
+                          child: Text(
+                            'WAYVO',
+                            style: TextStyle(
+                              color: wayvoWhite,
+                              fontSize: 23,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'الرحلات المحفوظة',
+                          onPressed: _showSavedTrips,
+                          icon: const Icon(
+                            Icons.history,
+                            color: wayvoWhite,
+                            size: 25,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
 
-                  const SizedBox(height: 10),
+                  // SEARCH BAR
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(
+                      12, 5, 12, 0,
+                    ),
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: wayvoDeep.withValues(alpha: 0.97),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: wayvoGreen.withValues(alpha: 0.8),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: _isSearching
+                              ? null
+                              : _searchDestination,
+                          icon: const Icon(
+                            Icons.search,
+                            color: wayvoGreen,
+                            size: 24,
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) =>
+                                _searchDestination(),
+                            style: const TextStyle(
+                              color: wayvoWhite,
+                              fontSize: 14,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: 'إلى أين تريد الذهاب؟',
+                              hintStyle: TextStyle(
+                                color: wayvoMuted,
+                                fontSize: 13,
+                              ),
+                              border: InputBorder.none,
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        if (_isSearching)
+                          const SizedBox(
+                            width: 19,
+                            height: 19,
+                            child: CircularProgressIndicator(
+                              color: wayvoGreen,
+                              strokeWidth: 2,
+                            ),
+                          ),
+                        IconButton(
+                          onPressed: _handleSearchBack,
+                          icon: const Icon(
+                            Icons.arrow_forward,
+                            color: wayvoGreen,
+                            size: 23,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
 
-                  SizedBox(
-                    width: double.infinity,
-                    height: 54,
-                    child: ElevatedButton.icon(
-                      onPressed: _isNavigating
-                          ? _stopNavigation
-                          : _startNavigation,
-                      icon: Icon(
-                        _isNavigating
-                            ? Icons.stop_circle
-                            : Icons.navigation,
-                        color: wayvoDeep,
-                      ),
-                      label: Text(
-                        _isNavigating
-                            ? 'إيقاف الملاحة'
-                            : 'ابدأ الملاحة',
-                        style: const TextStyle(
-                          color: wayvoDeep,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                  // STATUS
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(
+                      12, 6, 12, 0,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: wayvoDeep.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _gpsEnabled
+                              ? Icons.gps_fixed
+                              : Icons.gps_not_fixed,
+                          color: wayvoGreen,
+                          size: 16,
                         ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: wayvoGreen,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            _statusMessage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: wayvoWhite,
+                              fontSize: 11,
+                            ),
+                          ),
                         ),
-                      ),
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _isArabic = !_isArabic;
+                            });
+
+                            _configureVoice();
+
+                            _showMessage(
+                              _isArabic
+                                  ? 'اللغة العربية'
+                                  : 'English',
+                            );
+                          },
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(35, 30),
+                            padding: EdgeInsets.zero,
+                          ),
+                          child: Text(
+                            _isArabic ? 'AR' : 'EN',
+                            style: const TextStyle(
+                              color: wayvoGreen,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+
+            // RIGHT MAP CONTROLS
+            Positioned(
+              right: 12,
+              top: MediaQuery.of(context).size.height * 0.43,
+              child: Column(
+                children: [
+                  _roundButton(
+                    icon: _is3D
+                        ? Icons.view_in_ar
+                        : Icons.threed_rotation,
+                    tooltip: 'تبديل 2D / 3D',
+                    onTap: _toggle3D,
+                  ),
+                  _roundButton(
+                    icon: Icons.my_location,
+                    tooltip: 'موقعي الحالي',
+                    onTap: () async {
+                      final success = await _checkGps();
+
+                      if (!success || !mounted) return;
+
+                      await _enableLocationPuck();
+                      await _moveToCurrentLocation();
+
+                      _showMessage('تم تحديد موقعك الحالي');
+                    },
+                  ),
+                  _roundButton(
+                    icon: _voiceEnabled
+                        ? Icons.volume_up
+                        : Icons.volume_off,
+                    tooltip: 'الصوت',
+                    onTap: () {
+                      setState(() {
+                        _voiceEnabled = !_voiceEnabled;
+                      });
+
+                      if (!_voiceEnabled) {
+                        _tts.stop();
+                      }
+
+                      _showMessage(
+                        _voiceEnabled
+                            ? 'تم تشغيل الصوت'
+                            : 'تم إيقاف الصوت',
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+
+            // COMPACT BOTTOM PANEL
+            Positioned(
+              left: 9,
+              right: 9,
+              bottom: 8,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // DESTINATION AND INSTRUCTION
+                    if (_destinationName.isNotEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 7),
+                        decoration: BoxDecoration(
+                          color: wayvoDeep.withValues(alpha: 0.97),
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(color: wayvoGreen),
+                        ),
+                        child: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.location_on,
+                                  color: wayvoGreen,
+                                  size: 19,
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(
+                                    _destinationName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: wayvoWhite,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_isNavigating) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                _nextInstruction,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: wayvoGreen,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+
+                    // TRIP INFORMATION
+                    Row(
+                      children: [
+                        _infoCard(
+                          icon: Icons.route,
+                          title: 'المسافة',
+                          value: _distanceText,
+                        ),
+                        _infoCard(
+                          icon: Icons.access_time,
+                          title: 'الوقت',
+                          value: _durationText,
+                        ),
+                        _infoCard(
+                          icon: Icons.speed,
+                          title: 'السرعة',
+                          value:
+                              '${_speedKmh.toStringAsFixed(0)} كم/س',
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    // SMALL START / STOP BUTTON
+                    SizedBox(
+                      width: 220,
+                      height: 44,
+                      child: ElevatedButton.icon(
+                        onPressed: _isNavigating
+                            ? _stopNavigation
+                            : _startNavigation,
+                        icon: Icon(
+                          _isNavigating
+                              ? Icons.stop_circle
+                              : Icons.navigation,
+                          color: wayvoDeep,
+                          size: 19,
+                        ),
+                        label: Text(
+                          _isNavigating
+                              ? 'إيقاف الملاحة'
+                              : 'ابدأ الملاحة',
+                          style: const TextStyle(
+                            color: wayvoDeep,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: wayvoGreen,
+                          elevation: 5,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
