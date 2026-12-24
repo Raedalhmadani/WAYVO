@@ -1,8 +1,8 @@
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -217,7 +217,7 @@ class _NavigationPageState extends State<NavigationPage>
       setState(() {
         _currentPosition = position;
         _gpsEnabled = true;
-        _speedKmh = math.max(0, position.speed * 3.6);
+        _speedKmh = math.max(0.0, position.speed * 3.6);
         _statusMessage = 'تم تحديد موقعك';
       });
 
@@ -239,7 +239,7 @@ class _NavigationPageState extends State<NavigationPage>
           setState(() {
             _currentPosition = position;
             _gpsEnabled = true;
-            _speedKmh = math.max(0, position.speed * 3.6);
+            _speedKmh = math.max(0.0, position.speed * 3.6);
           });
 
           if (_isNavigating) {
@@ -348,7 +348,7 @@ class _NavigationPageState extends State<NavigationPage>
     if (position == null || map == null) return;
 
     try {
-      await map.flyTo(
+              await map.flyTo(
         CameraOptions(
           center: Point(
             coordinates: Position(
@@ -808,8 +808,7 @@ class _NavigationPageState extends State<NavigationPage>
       _showMessage('تعذر حساب الطريق. تحقق من الإنترنت');
     }
   }
-
-  // ===================================================
+      // ===================================================
   // DRAW ROUTE
   // ===================================================
 
@@ -1117,7 +1116,7 @@ class _NavigationPageState extends State<NavigationPage>
 
       if (mounted) setState(() {});
     } catch (e) {
-      debugPrint('Save trip error: $e');
+      debugPrint('Save trips error: $e');
     }
   }
 
@@ -1222,8 +1221,7 @@ class _NavigationPageState extends State<NavigationPage>
       },
     );
   }
-
-  // ===================================================
+      // ===================================================
   // MESSAGE
   // ===================================================
 
@@ -1524,7 +1522,7 @@ class _NavigationPageState extends State<NavigationPage>
                             );
                           },
                           style: TextButton.styleFrom(
-                            minimumSize: const Size(35, 30),
+                            minimumSize: const ui.Size(35, 30),
                             padding: EdgeInsets.zero,
                           ),
                           child: Text(
