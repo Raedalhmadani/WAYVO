@@ -569,11 +569,7 @@ class _NavigationPageState extends State<NavigationPage>
         ),
       );
     }
-  }
-
-// =====================================================
-// END PART 1 — DO NOT CLOSE THE CLASS HERE
-// =====================================================  // ===================================================
+  }  // ===================================================
   // LOAD NAVIGATION ARROW
   // ===================================================
 
@@ -604,27 +600,12 @@ class _NavigationPageState extends State<NavigationPage>
     if (_map == null || !_mapStyleLoaded) return;
 
     try {
-      if (_arrowBytes == null) {
-        await _loadArrowImage();
-      }
-
-      if (!mounted || _map == null) return;
-
-      final puck = _arrowBytes != null
-          ? LocationPuck(
-              locationPuck2D: LocationPuck2D(
-                topImage: _arrowBytes,
-              ),
-            )
-          : null;
-
       await _map!.location.updateSettings(
         LocationComponentSettings(
           enabled: true,
           pulsingEnabled: true,
           puckBearingEnabled: true,
           puckBearing: PuckBearing.HEADING,
-          locationPuck: puck,
         ),
       );
 
@@ -770,22 +751,22 @@ class _NavigationPageState extends State<NavigationPage>
       );
     }
 
-    return MapWidget(
-      key: const ValueKey('wayvo-map'),
-      styleUri: _darkTheme
-          ? MapboxStyles.DARK
-          : MapboxStyles.MAPBOX_STREETS,
-      cameraOptions: CameraOptions(
-        center: Point(
-          coordinates: Position(
-            43.9,
-            33.2,
+    return SizedBox.expand(
+      child: MapWidget(
+        key: const ValueKey('wayvo-map'),
+        textureView: true,
+        styleUri: _darkTheme
+            ? MapboxStyles.DARK
+            : MapboxStyles.MAPBOX_STREETS,
+        cameraOptions: CameraOptions(
+          center: Point(
+            coordinates: Position(43.9, 33.2),
           ),
+          zoom: 5.5,
         ),
-        zoom: 5.5,
+        onMapCreated: _onMapCreated,
+        onStyleLoadedListener: _onStyleLoaded,
       ),
-      onMapCreated: _onMapCreated,
-      onStyleLoadedListener: _onStyleLoaded,
     );
   }
 
@@ -841,9 +822,7 @@ class _NavigationPageState extends State<NavigationPage>
     } catch (e) {
       debugPrint('Save favorites error: $e');
     }
-  }
-
-  // ===================================================
+  }  // ===================================================
   // FAVORITE KEY
   // ===================================================
 
@@ -1204,9 +1183,7 @@ class _NavigationPageState extends State<NavigationPage>
         });
       }
     }
-  }
-
-  // ===================================================
+  }  // ===================================================
   // SHOW SEARCH RESULTS
   // ===================================================
 
@@ -1310,8 +1287,7 @@ class _NavigationPageState extends State<NavigationPage>
                             (place['latitude'] as num)
                                 .toDouble();
 
-                        final favorite =
-                            _isFavorite(
+                        final favorite = _isFavorite(
                           longitude,
                           latitude,
                         );
@@ -1389,7 +1365,9 @@ class _NavigationPageState extends State<NavigationPage>
         );
       },
     );
-  }  // ===================================================
+  }
+
+  // ===================================================
   // SELECT DESTINATION
   // ===================================================
 
@@ -1584,19 +1562,16 @@ class _NavigationPageState extends State<NavigationPage>
 
       setState(() {
         _isSelectingRoute = false;
-        _routeOptions.clear();
       });
 
       _showMessage(
         _t(
           'تعذر حساب الطريق. تحقق من الإنترنت',
-          'Could not calculate route. Check your internet',
+          'Could not calculate route. Check internet',
         ),
       );
     }
-  }
-
-  // ===================================================
+  }  // ===================================================
   // APPLY SELECTED ROUTE
   // ===================================================
 
@@ -1665,7 +1640,9 @@ class _NavigationPageState extends State<NavigationPage>
             final maneuver = step['maneuver'];
 
             final maneuverMap =
-                maneuver is Map ? maneuver : <String, dynamic>{};
+                maneuver is Map
+                    ? maneuver
+                    : <String, dynamic>{};
 
             final voiceInstructions =
                 step['voiceInstructions'];
@@ -1969,9 +1946,7 @@ class _NavigationPageState extends State<NavigationPage>
       '$minutes دقيقة',
       '$minutes min',
     );
-  }
-
-  // ===================================================
+  }  // ===================================================
   // CALCULATE ARRIVAL TIME
   // ===================================================
 
@@ -1987,7 +1962,8 @@ class _NavigationPageState extends State<NavigationPage>
       ),
     );
 
-    final hour = arrival.hour.toString().padLeft(2, '0');
+    final hour =
+        arrival.hour.toString().padLeft(2, '0');
 
     final minute =
         arrival.minute.toString().padLeft(2, '0');
@@ -2542,9 +2518,7 @@ class _NavigationPageState extends State<NavigationPage>
       'longitude': longitude,
       'latitude': latitude,
     });
-  }
-
-  // ===================================================
+  }  // ===================================================
   // SHOW SAVED TRIPS
   // ===================================================
 
@@ -2770,24 +2744,22 @@ class _NavigationPageState extends State<NavigationPage>
                         ),
                       ),
                       onTap: () async {
-                        Navigator.pop(sheetContext);
-
                         await _applySelectedRoute(index);
+
+                        if (sheetContext.mounted) {
+                          Navigator.pop(sheetContext);
+                        }
                       },
                     ),
                   );
                 },
               ),
-
-              const SizedBox(height: 12),
             ],
           ),
         );
       },
     );
-  }
-
-  // ===================================================
+  }  // ===================================================
   // SHOW FAVORITES
   // ===================================================
 
@@ -3343,9 +3315,7 @@ class _NavigationPageState extends State<NavigationPage>
         ],
       ),
     );
-  }
-
-  // ===================================================
+  }  // ===================================================
   // ROUTE INFORMATION
   // ===================================================
 
@@ -3575,9 +3545,7 @@ class _NavigationPageState extends State<NavigationPage>
         ),
       ],
     );
-  }
-
-  // ===================================================
+  }  // ===================================================
   // QUICK ACTIONS
   // ===================================================
 
@@ -3936,9 +3904,7 @@ class _NavigationPageState extends State<NavigationPage>
       ),
       onTap: onTap,
     );
-  }
-
-  // ===================================================
+  }  // ===================================================
   // MAIN BUILD
   // ===================================================
 
@@ -4101,7 +4067,3 @@ class _NavigationPageState extends State<NavigationPage>
     );
   }
 }
-
-// =====================================================
-// END PART 5 — WAYVO NAVIGATION APP
-// =====================================================
